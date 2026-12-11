@@ -1,0 +1,113 @@
+/**
+ * Environment & connectivity diagnostics (`to-md-mcp doctor`).
+ * Inspects config file, pairing token, Vault directory writability, and loopback bridge ports.
+ */
+
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import { SOURCES, loadConfig } from '../config.js';
+
+function probeBridgePort(host, port, timeoutMs = 1500) {
+  return new Promise((resolve) => {
+    const req = http.get({ host, port, path: '/', timeout: timeoutMs }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => { body += chunk; });
+      res.on('end', () => {
+        try {
+          const parsed = JSON.parse(body);
+          resolve({ status: 'listening', httpStatus: res.statusCode, payload: parsed });
+        } catch {
+          resolve({ status: 'occupied_other', httpStatus: res.statusCode, payload: null });
+        }
+      });
+    });
+    req.on('timeout', () => {
+      req.destroy();
+      resolve({ status: 'timeout', payload: null });
+    });
+    req.on('error', (err) => {
+      if (err.code === 'ECONNREFUSED') {
+        resolve({ status: 'free', payload: null });
+      } else {
+        resolve({ status: 'error', error: err.message, payload: null });
+      }
+    });
+  });
+}
+
+export async function runDoctor({
+  flags = {},
+  env = process.env,
+  output = process.stdout,
+} = {}) {
+  const config = loadConfig({ flags, env });
+  const report = {
+    nodeVersion: process.version,
+    configPath: config.configPath,
+    configExists: config.configExists,
+    tokenConfigured: Boolean(config.token),
+    vaultDir: config.vaultDir || null,
+    vaultWritable: null,
+    offlineFallback: config.offlineFallback,
+    bridges: {},
+  };
+
+  if (config.vaultDir) {
+    try {
+      await fs.access(config.vaultDir, fs.constants.W_OK);
+      report.vaultWritable = true;
+    } catch {
+      report.vaultWritable = false;
+    }
+  }
+
+  for (const id of SOURCES) {
+    const src = config.sources[id];
+    const probe = await probeBridgePort(config.host, src.port);
+    report.bridges[id] = {
+      name: src.name,
+      port: src.port,
+      tokenConfigured: Boolean(src.token),
+      ...probe,
+    };
+  }
+
+  if (flags.json) {
+    output.write(JSON.stringify(report, null, 2) + '\n');
+    return report;
+  }
+
+  output.write('\nto-md-mcp doctor\n');
+  output.write('================\n');
+  output.write(`Node.js         : ${report.nodeVersion}\n`);
+  output.write(`Config file     : ${report.configPath} (${report.configExists ? 'found' : 'not found — run `to-md-mcp init`'})\n`);
+  output.write(`Shared token    : ${report.tokenConfigured ? 'configured' : 'missing (open mode — recommended to set via `init`)'}\n`);
+  if (report.vaultDir) {
+    output.write(`Vault directory : ${report.vaultDir} (${report.vaultWritable ? 'writable' : 'NOT writable / missing'})\n`);
+  } else {
+    output.write('Vault directory : not configured (pass output_dir per call or run `to-md-mcp init`)\n');
+  }
+  output.write(`Offline fallback: ${report.offlineFallback ? 'enabled (arXiv / Europe PMC)' : 'disabled'}\n\n`);
+  output.write('Bridge Ports:\n');
+
+  for (const id of SOURCES) {
+    const b = report.bridges[id];
+    let summary = 'free (ready for to-md-mcp to bind)';
+    if (b.status === 'listening') {
+      const extConnected = Boolean(b.payload?.connected);
+      const extVer = b.payload?.extension?.extensionVersion || '';
+      summary = extConnected
+        ? `RUNNING — extension connected${extVer ? ` (v${extVer})` : ''}`
+        : 'RUNNING — waiting for browser extension to connect';
+    } else if (b.status === 'occupied_other') {
+      summary = `OCCUPIED by another HTTP process (HTTP ${b.httpStatus})`;
+    } else if (b.status === 'timeout' || b.status === 'error') {
+      summary = `probe ${b.status}${b.error ? `: ${b.error}` : ''}`;
+    }
+    output.write(`  - ${id.padEnd(7)} 127.0.0.1:${b.port} -> ${summary}\n`);
+  }
+  output.write('\n');
+
+  return report;
+}
