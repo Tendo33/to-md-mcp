@@ -21,6 +21,8 @@ test('classifies arXiv URLs and bare IDs (modern, legacy, prefixed)', () => {
     { source: 'arxiv', kind: 'arxiv_id', normalized: 'https://arxiv.org/abs/1706.03762', id: '1706.03762', raw: '1706.03762' },
   );
   assert.equal(classifyTarget('arXiv:2301.07041v2').id, '2301.07041v2');
+  assert.equal(classifyTarget('arXiv: 2301.07041v2').id, '2301.07041v2');
+  assert.equal(classifyTarget('2301.07041.pdf').id, '2301.07041');
   assert.equal(classifyTarget('hep-th/9901001').source, 'arxiv');
   assert.equal(classifyTarget('https://arxiv.org/pdf/2301.07041.pdf').id, '2301.07041');
   assert.equal(classifyTarget('https://ar5iv.labs.arxiv.org/html/1706.03762').source, 'arxiv');
@@ -32,6 +34,9 @@ test('classifies journal DOIs, PMCIDs, PMIDs, and publisher URLs', () => {
   assert.equal(pmc.source, 'journal');
   assert.equal(pmc.kind, 'pmcid');
   assert.equal(pmc.id, 'PMC1234567');
+  assert.equal(classifyTarget('PMCID: 7654321').id, 'PMC7654321');
+  assert.equal(classifyTarget('PMCID:PMC7654321').id, 'PMC7654321');
+  assert.equal(classifyTarget('https://doi.org/10.1038/s41586-023-06647-8)').id, '10.1038/s41586-023-06647-8');
 
   const pmid = classifyTarget('PMID:38123456');
   assert.equal(pmid.source, 'journal');

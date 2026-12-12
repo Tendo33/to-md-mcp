@@ -4,11 +4,11 @@
  * (arXiv ID, DOI, PMCID, PMID).
  */
 
-const ARXIV_MODERN_ID_RE = /^(?:arxiv:)?(\d{4}\.\d{4,5}(?:v\d+)?)$/i;
-const ARXIV_LEGACY_ID_RE = /^(?:arxiv:)?([a-z-]+(?:\.[a-z-]+)?\/\d{7}(?:v\d+)?)$/i;
+const ARXIV_MODERN_ID_RE = /^(?:arxiv:\s*)?(\d{4}\.\d{4,5}(?:v\d+)?)(?:\.pdf)?$/i;
+const ARXIV_LEGACY_ID_RE = /^(?:arxiv:\s*)?([a-z-]+(?:\.[a-z-]+)?\/\d{7}(?:v\d+)?)(?:\.pdf)?$/i;
 const ARXIV_URL_ID_RE = /\/(?:abs|pdf|html|e-print|src)\/((?:[a-z-]+(?:\.[a-z-]+)?\/\d{7}|\d{4}\.\d{4,5})(?:v\d+)?)(?:\.pdf)?/i;
 
-const PMCID_RE = /^(PMC\d+)$/i;
+const PMCID_STRICT_RE = /^(?:pmcid[:\s]+(?:PMC)?(\d+)|(PMC\d+))$/i;
 const PMID_PREFIX_RE = /^PMID[:\s]*(\d{5,9})$/i;
 const DOI_PREFIX_RE = /^(?:doi[:\s]*|https?:\/\/(?:dx\.)?doi\.org\/)(10\.\d{4,9}\/[^\s]+)$/i;
 const BARE_DOI_RE = /^(10\.\d{4,9}\/[^\s]+)$/i;
@@ -132,9 +132,9 @@ export function classifyTarget(rawInput, { hint } = {}) {
   }
 
   // 2. Bare journal identifiers: PMCID, PMID, DOI
-  const pmcid = raw.match(PMCID_RE);
+  const pmcid = raw.match(PMCID_STRICT_RE);
   if (pmcid) {
-    const id = pmcid[1].toUpperCase();
+    const id = pmcid[2] ? pmcid[2].toUpperCase() : `PMC${pmcid[1]}`;
     return {
       source: 'journal',
       kind: 'pmcid',
@@ -158,7 +158,7 @@ export function classifyTarget(rawInput, { hint } = {}) {
 
   const doiPrefixed = raw.match(DOI_PREFIX_RE);
   if (doiPrefixed) {
-    const doi = doiPrefixed[1].replace(/[.,;)]+$/, '');
+    const doi = doiPrefixed[1].replace(/[.,;)>\]"']+$/, '');
     return {
       source: 'journal',
       kind: 'doi',
@@ -170,7 +170,7 @@ export function classifyTarget(rawInput, { hint } = {}) {
 
   const bareDoi = raw.match(BARE_DOI_RE);
   if (bareDoi) {
-    const doi = bareDoi[1].replace(/[.,;)]+$/, '');
+    const doi = bareDoi[1].replace(/[.,;)>\]"']+$/, '');
     return {
       source: 'journal',
       kind: 'doi',

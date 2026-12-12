@@ -4,12 +4,14 @@
  * to disk with strict directory-containment checks.
  */
 
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
 export const DEFAULT_IMAGE_DIR = 'images';
 const IMAGE_WRITE_CONCURRENCY = 8;
 const INVALID_FILENAME_RE = /[<>:"/\\|?*\u0000-\u001F]/g;
+const WINDOWS_RESERVED_RE = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$/i;
 
 /**
  * Sanitize a single filename or subfolder segment so it cannot escape directories
@@ -29,6 +31,9 @@ export function sanitizeFilenameSegment(input, maxLen = 100) {
     .trim();
   if (s.length > maxLen) {
     s = s.slice(0, maxLen).trim().replace(/\.+$/, '');
+  }
+  if (WINDOWS_RESERVED_RE.test(s)) {
+    s = `_${s}`;
   }
   return s;
 }
@@ -112,21 +117,47 @@ function safeImageName(filename, index) {
   return cleaned || `img_${String(index + 1).padStart(3, '0')}.jpg`;
 }
 
-async function resolveUniquePath(dir, filename, overwrite) {
-  const initial = path.join(dir, filename);
-  if (overwrite) return initial;
+async function writeFileAtomic(targetPath, data, encoding) {
+  const dir = path.dirname(targetPath);
+  const tmpName = `.${path.basename(targetPath)}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  const tmpPath = path.join(dir, tmpName);
+  try {
+    await fs.writeFile(tmpPath, data, encoding);
+    await fs.rename(tmpPath, targetPath);
+  } catch (err) {
+    await fs.unlink(tmpPath).catch(() => {});
+    throw err;
+  }
+}
+
+async function writeUniqueOrOverwrite(dir, filename, data, encoding, overwrite) {
+  if (overwrite) {
+    const target = path.join(dir, filename);
+    if (!target.startsWith(dir + path.sep) && target !== dir) {
+      throw new Error('Refusing to write outside output_dir');
+    }
+    await writeFileAtomic(target, data, encoding);
+    return target;
+  }
 
   const ext = path.extname(filename);
   const stem = filename.slice(0, filename.length - ext.length);
   for (let i = 0; i < 100; i += 1) {
-    const candidate = i === 0 ? initial : path.join(dir, `${stem}_${i}${ext}`);
+    const candidate = i === 0 ? path.join(dir, filename) : path.join(dir, `${stem}_${i}${ext}`);
+    if (!candidate.startsWith(dir + path.sep) && candidate !== dir) {
+      throw new Error('Refusing to write outside output_dir');
+    }
     try {
-      await fs.access(candidate);
-    } catch {
+      await fs.writeFile(candidate, data, encoding ? { encoding, flag: 'wx' } : { flag: 'wx' });
       return candidate;
+    } catch (err) {
+      if (err?.code === 'EEXIST') continue;
+      throw err;
     }
   }
-  return path.join(dir, `${stem}_${Date.now()}${ext}`);
+  const fallback = path.join(dir, `${stem}_${Date.now()}_${crypto.randomBytes(2).toString('hex')}${ext}`);
+  await fs.writeFile(fallback, data, encoding ? { encoding, flag: 'wx' } : { flag: 'wx' });
+  return fallback;
 }
 
 /**
@@ -157,14 +188,8 @@ export async function saveMarkdownToDisk({
   await fs.mkdir(absDir, { recursive: true });
 
   const safeMdName = safeMarkdownName(filename, fallbackStem);
-  const markdownPath = await resolveUniquePath(absDir, safeMdName, overwrite);
-
-  if (!markdownPath.startsWith(absDir + path.sep) && markdownPath !== absDir) {
-    throw new Error('Refusing to write outside output_dir');
-  }
-
   const text = String(content ?? '');
-  await fs.writeFile(markdownPath, text, 'utf8');
+  const markdownPath = await writeUniqueOrOverwrite(absDir, safeMdName, text, 'utf8', overwrite);
   const stats = estimateMarkdownStats(text);
 
   const savedImages = [];
@@ -194,7 +219,7 @@ export async function saveMarkdownToDisk({
       while (cursor < jobs.length) {
         const idx = cursor++;
         const job = jobs[idx];
-        await fs.writeFile(job.target, Buffer.from(job.base64, 'base64'));
+        await writeFileAtomic(job.target, Buffer.from(job.base64, 'base64'));
         written[idx] = job.target;
       }
     };

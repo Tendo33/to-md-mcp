@@ -6,6 +6,7 @@ import path from 'node:path';
 import {
   estimateMarkdownStats,
   resolveSafeSubdir,
+  sanitizeFilenameSegment,
   saveMarkdownToDisk,
   saveSplitFilesToDisk,
 } from '../src/storage/file-writer.js';
@@ -64,4 +65,28 @@ test('estimateMarkdownStats handles mixed Chinese and English text', () => {
   assert.ok(stats.words >= 8);
   assert.ok(stats.estimatedTokens >= 5);
   assert.ok(stats.readingMinutes >= 1);
+});
+
+test('sanitizeFilenameSegment guards Windows reserved names and concurrent overwrite=false avoids races', async () => {
+  assert.equal(sanitizeFilenameSegment('CON'), '_CON');
+  assert.equal(sanitizeFilenameSegment('nul.txt'), '_nul.txt');
+  assert.equal(sanitizeFilenameSegment('COM1'), '_COM1');
+
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'to-md-race-'));
+  try {
+    const writes = await Promise.all(
+      Array.from({ length: 6 }, (_, i) =>
+        saveMarkdownToDisk({
+          outputDir: tmp,
+          filename: 'Same Title.md',
+          content: `# Copy ${i}`,
+          overwrite: false,
+        }),
+      ),
+    );
+    const paths = new Set(writes.map((w) => w.markdownPath));
+    assert.equal(paths.size, 6);
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
 });
