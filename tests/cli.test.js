@@ -13,14 +13,20 @@ import { createBridgePool } from '../src/bridge/bridge-pool.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BIN = path.join(ROOT, 'bin', 'to-md-mcp.js');
 
-test('parseCliArgs parses commands, flags, and equals syntax', () => {
-  const parsed = parseCliArgs(['init', '--vault=/tmp/vault', '--yes', '--zhihu-port', '18001']);
+test('parseCliArgs parses commands, flags, boolean flags, and equals syntax', () => {
+  const parsed = parseCliArgs(['init', '--vault=/tmp/vault', '--yes', 'extra-pos', '--zhihu-port', '18001']);
   assert.equal(parsed.command, 'init');
   assert.equal(parsed.flags.vault, '/tmp/vault');
   assert.equal(parsed.flags.yes, true);
+  assert.deepEqual(parsed.positionals, ['extra-pos']);
   assert.equal(parsed.flags['zhihu-port'], '18001');
   assert.equal(expandHome('~/Obsidian'), path.join(os.homedir(), 'Obsidian'));
   assert.equal(expandHome('~'), os.homedir());
+
+  const clampedLow = loadConfig({ flags: { config: '/nonexistent-cfg.json', timeout: '-50' }, env: {} });
+  assert.equal(clampedLow.requestTimeoutMs, 90000);
+  const clampedHigh = loadConfig({ flags: { config: '/nonexistent-cfg.json', timeout: '9999999' }, env: {} });
+  assert.equal(clampedHigh.requestTimeoutMs, 600000);
 });
 
 test('runInit creates 0600 config file and runDoctor detects live bridge pool', async () => {
@@ -41,6 +47,16 @@ test('runInit creates 0600 config file and runDoctor detects live bridge pool', 
     assert.equal(res.config.token.length, 32);
     assert.equal(res.config.vaultDir, vaultDir);
     assert.match(outText, /to-md-mcp/);
+
+    // Verify --rotate-token issues a fresh token while preserving vaultDir
+    const rotated = await runInit({
+      flags: { yes: true, 'rotate-token': true, config: cfgPath },
+      env: {},
+      output: { write: () => {} },
+    });
+    assert.equal(rotated.config.token.length, 32);
+    assert.notEqual(rotated.config.token, res.config.token);
+    assert.equal(rotated.config.vaultDir, vaultDir);
 
     // Start live bridge pool on ephemeral ports and verify doctor probes them
     const liveCfg = loadConfig({

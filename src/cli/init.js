@@ -47,7 +47,8 @@ export async function runInit({
   const nonInteractive = Boolean(flags.yes || flags['non-interactive'] || !input.isTTY);
 
   let vaultDir = String(flags['vault-dir'] || flags.vault || existing.vaultDir || '').trim();
-  let token = String(flags.token || existing.token || '').trim();
+  const rotateToken = Boolean(flags['rotate-token']);
+  let token = rotateToken ? '' : String(flags.token || existing.token || '').trim();
   let offlineFallback = existing.offlineFallback;
 
   if (!nonInteractive) {

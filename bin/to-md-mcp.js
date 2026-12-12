@@ -33,6 +33,7 @@ Options:
   --journal-port <port>         Override journal-md bridge port (default: 17391)
   --offline-fallback <bool>     Enable/disable offline arXiv/PMC fallback (default: true)
   --yes                         Non-interactive mode for \`init\`
+  --rotate-token                Generate a fresh pairing token during \`init\`
   -v, --version                 Print version
   -h, --help                    Show this help
 `;

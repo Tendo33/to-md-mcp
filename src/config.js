@@ -3,11 +3,13 @@
  * Precedence: CLI flags > Environment variables > ~/.to-md-mcp.json > Defaults.
  */
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 export const DEFAULT_CONFIG_PATH = path.join(os.homedir(), '.to-md-mcp.json');
+const BOOLEAN_FLAGS = new Set(['yes', 'non-interactive', 'json', 'help', 'version', 'rotate-token']);
 
 /**
  * Expand a leading `~` or `~/` path to the current user's home directory.
@@ -130,7 +132,7 @@ export function parseCliArgs(argv = []) {
       continue;
     }
     const next = args[i + 1];
-    if (next !== undefined && !next.startsWith('--')) {
+    if (!BOOLEAN_FLAGS.has(body) && next !== undefined && !next.startsWith('-')) {
       flags[body] = next;
       i += 1;
     } else {
@@ -164,12 +166,20 @@ export function readConfigFile(configPath = DEFAULT_CONFIG_PATH) {
  */
 export function writeConfigFile(data, configPath = DEFAULT_CONFIG_PATH) {
   const abs = path.resolve(configPath);
-  fs.mkdirSync(path.dirname(abs), { recursive: true });
-  fs.writeFileSync(abs, JSON.stringify(data, null, 2) + '\n', { mode: 0o600, encoding: 'utf8' });
+  const dir = path.dirname(abs);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmp = path.join(dir, `.${path.basename(abs)}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`);
   try {
-    fs.chmodSync(abs, 0o600);
-  } catch {
-    // Ignore on platforms where chmod is unsupported
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', { mode: 0o600, encoding: 'utf8' });
+    try {
+      fs.chmodSync(tmp, 0o600);
+    } catch {
+      // Ignore on platforms where chmod is unsupported
+    }
+    fs.renameSync(tmp, abs);
+  } catch (err) {
+    try { fs.unlinkSync(tmp); } catch { /* ignore */ }
+    throw err;
   }
   return abs;
 }
@@ -205,9 +215,12 @@ export function loadConfig({
     true,
   );
 
-  const requestTimeoutMs = Number(
+  const rawTimeout = Number(
     flags.timeout || env.TO_MD_TIMEOUT_MS || fileCfg.requestTimeoutMs || 90000,
-  ) || 90000;
+  );
+  const requestTimeoutMs = Number.isFinite(rawTimeout) && rawTimeout >= 1000
+    ? Math.min(600000, Math.floor(rawTimeout))
+    : 90000;
 
   const sources = {};
   for (const id of SOURCES) {
