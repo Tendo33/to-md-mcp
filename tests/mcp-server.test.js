@@ -45,7 +45,18 @@ test('JSON-RPC lifecycle: initialize, tools/list, notifications, unknown method'
 
   const list = await mcp.handleJsonRpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
   const names = list.result.tools.map((t) => t.name);
-  assert.deepEqual(names, ['save_url', 'read_url', 'save_active_tab', 'batch_save', 'convert_offline', 'bridge_status']);
+  assert.deepEqual(names, [
+    'save_url',
+    'read_url',
+    'inspect_document',
+    'read_section',
+    'get_table',
+    'list_references',
+    'save_active_tab',
+    'batch_save',
+    'convert_offline',
+    'bridge_status',
+  ]);
 
   // Notification returns null
   assert.equal(await mcp.handleJsonRpc({ jsonrpc: '2.0', method: 'notifications/initialized' }), null);

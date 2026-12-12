@@ -399,10 +399,80 @@ export function jatsXmlToMarkdown(xml) {
     if (bodyText) parts.push(bodyText);
   }
 
+  const references = extractJatsReferences(src);
+  if (references.length > 0) {
+    const refLines = references.map((ref, idx) => {
+      const num = ref.label || String(idx + 1);
+      const suffix = ref.doi ? ` (DOI: https://doi.org/${ref.doi})` : ref.pmid ? ` (PMID: ${ref.pmid})` : '';
+      return `${idx + 1}. ${num !== String(idx + 1) ? `[${num}] ` : ''}${ref.text}${suffix}`;
+    });
+    parts.push(`## References\n\n${refLines.join('\n')}`);
+  }
+
   return {
     metadata: { title, journal, doi, pmcid, year, authors },
+    references,
     body: parts.join('\n\n').replace(/\n{3,}/g, '\n\n').trim(),
   };
+}
+
+function extractJatsReferences(xml) {
+  const backMatch = String(xml ?? '').match(/<back\b[^>]*>([\s\S]*?)<\/back>/i);
+  const scope = backMatch ? backMatch[1] : String(xml ?? '');
+  const refListMatch = scope.match(/<ref-list\b[^>]*>([\s\S]*?)<\/ref-list>/i);
+  if (!refListMatch) return [];
+
+  const refs = [];
+  const refRe = /<ref\b[^>]*>([\s\S]*?)<\/ref>/gi;
+  let m;
+  while ((m = refRe.exec(refListMatch[1])) !== null) {
+    const block = m[1];
+    const labelRaw = block.match(/<label\b[^>]*>([\s\S]*?)<\/label>/i)?.[1];
+    const label = labelRaw ? stripTags(labelRaw).replace(/^[[\](]+|[[\]).]+$/g, '').trim() : '';
+
+    const doiRaw = block.match(/<pub-id[^>]*pub-id-type=["']doi["'][^>]*>([\s\S]*?)<\/pub-id>/i)?.[1];
+    const doi = doiRaw ? stripTags(doiRaw) : '';
+    const pmidRaw = block.match(/<pub-id[^>]*pub-id-type=["']pmid["'][^>]*>([\s\S]*?)<\/pub-id>/i)?.[1];
+    const pmid = pmidRaw ? stripTags(pmidRaw) : '';
+
+    const mixedMatch = block.match(/<mixed-citation\b[^>]*>([\s\S]*?)<\/mixed-citation>/i);
+    let text = '';
+    if (mixedMatch) {
+      text = stripTags(mixedMatch[1].replace(/<pub-id\b[\s\S]*?<\/pub-id>/gi, ''));
+    } else {
+      const elemMatch = block.match(/<element-citation\b[^>]*>([\s\S]*?)<\/element-citation>/i);
+      const citeXml = elemMatch ? elemMatch[1] : block.replace(/<label\b[\s\S]*?<\/label>/gi, '');
+      const names = [];
+      const nameRe = /<name\b[^>]*>([\s\S]*?)<\/name>/gi;
+      let nm;
+      while ((nm = nameRe.exec(citeXml)) !== null) {
+        const sn = nm[1].match(/<surname>([\s\S]*?)<\/surname>/i)?.[1];
+        const gn = nm[1].match(/<given-names>([\s\S]*?)<\/given-names>/i)?.[1];
+        const full = [sn ? stripTags(sn) : '', gn ? stripTags(gn) : ''].filter(Boolean).join(' ');
+        if (full) names.push(full);
+      }
+      const yr = citeXml.match(/<year>([\s\S]*?)<\/year>/i)?.[1];
+      const artTitle = citeXml.match(/<article-title\b[^>]*>([\s\S]*?)<\/article-title>/i)?.[1];
+      const source = citeXml.match(/<source\b[^>]*>([\s\S]*?)<\/source>/i)?.[1];
+      const vol = citeXml.match(/<volume>([\s\S]*?)<\/volume>/i)?.[1];
+      const fpage = citeXml.match(/<fpage>([\s\S]*?)<\/fpage>/i)?.[1];
+      const lpage = citeXml.match(/<lpage>([\s\S]*?)<\/lpage>/i)?.[1];
+      const pages = fpage && lpage ? `${stripTags(fpage)}-${stripTags(lpage)}` : fpage ? stripTags(fpage) : '';
+      const structured = [
+        names.length ? `${names.slice(0, 6).join(', ')}${names.length > 6 ? ', et al.' : ''}` : '',
+        yr ? `(${stripTags(yr)})` : '',
+        artTitle ? `${stripTags(artTitle)}.` : '',
+        source ? `*${stripTags(source)}*` : '',
+        vol ? `${stripTags(vol)}${pages ? `:${pages}` : ''}` : pages,
+      ].filter(Boolean).join(' ').trim();
+      text = structured || stripTags(citeXml);
+    }
+
+    if (text) {
+      refs.push({ label, text, doi, pmid });
+    }
+  }
+  return refs;
 }
 
 function formatJatsFragment(xml) {

@@ -21,6 +21,11 @@ const ARXIV_HOSTS = new Set([
   'ar5iv.labs.arxiv.org',
 ]);
 
+const PREPRINT_HOST_SUFFIXES = [
+  'biorxiv.org',
+  'medrxiv.org',
+];
+
 const JOURNAL_HOST_SUFFIXES = [
   'pmc.ncbi.nlm.nih.gov',
   'ncbi.nlm.nih.gov',
@@ -41,8 +46,6 @@ const JOURNAL_HOST_SUFFIXES = [
   'academic.oup.com',
   'tandfonline.com',
   'sciencedirect.com',
-  'biorxiv.org',
-  'medrxiv.org',
   'doi.org',
   'dx.doi.org',
   'pnas.org',
@@ -60,6 +63,39 @@ const JOURNAL_HOST_SUFFIXES = [
 function hostMatches(hostname, suffix) {
   const h = hostname.toLowerCase();
   return h === suffix || h.endsWith(`.${suffix}`);
+}
+
+/**
+ * Strip trailing sentence punctuation from a DOI while preserving balanced
+ * parentheses/brackets that legitimately belong inside the DOI (e.g. `10.1000/x(1)`).
+ */
+export function normalizeDoiToken(rawDoi) {
+  let doi = String(rawDoi ?? '').trim();
+  while (doi.length > 0) {
+    const last = doi[doi.length - 1];
+    if (last === '.' || last === ',' || last === ';' || last === '"' || last === "'" || last === '>') {
+      doi = doi.slice(0, -1);
+      continue;
+    }
+    if (last === ')') {
+      const opens = (doi.match(/\(/g) || []).length;
+      const closes = (doi.match(/\)/g) || []).length;
+      if (closes > opens) {
+        doi = doi.slice(0, -1);
+        continue;
+      }
+    }
+    if (last === ']') {
+      const opens = (doi.match(/\[/g) || []).length;
+      const closes = (doi.match(/\]/g) || []).length;
+      if (closes > opens) {
+        doi = doi.slice(0, -1);
+        continue;
+      }
+    }
+    break;
+  }
+  return doi;
 }
 
 /**
@@ -158,7 +194,7 @@ export function classifyTarget(rawInput, { hint } = {}) {
 
   const doiPrefixed = raw.match(DOI_PREFIX_RE);
   if (doiPrefixed) {
-    const doi = doiPrefixed[1].replace(/[.,;)>\]"']+$/, '');
+    const doi = normalizeDoiToken(doiPrefixed[1]);
     return {
       source: 'journal',
       kind: 'doi',
@@ -170,7 +206,7 @@ export function classifyTarget(rawInput, { hint } = {}) {
 
   const bareDoi = raw.match(BARE_DOI_RE);
   if (bareDoi) {
-    const doi = bareDoi[1].replace(/[.,;)>\]"']+$/, '');
+    const doi = normalizeDoiToken(bareDoi[1]);
     return {
       source: 'journal',
       kind: 'doi',
@@ -220,16 +256,39 @@ export function classifyTarget(rawInput, { hint } = {}) {
     };
   }
 
-  // Journals / PMC / PubMed / DOI / bioRxiv
+  // Preprints (bioRxiv / medRxiv): journal-md marks them PLANNED, so mark extensionSupported=false
+  // and extract the 10.1101/... DOI for Europe PMC offline resolution.
+  for (const suffix of PREPRINT_HOST_SUFFIXES) {
+    if (hostMatches(host, suffix)) {
+      const preprintDoiMatch = parsed.pathname.match(/\/content\/(?:early\/\d+\/\d+\/\d+\/)?(10\.1101\/[^/?#]+)/i);
+      const rawPreprintDoi = preprintDoiMatch
+        ? preprintDoiMatch[1].replace(/(?:v\d+)?(?:\.(?:full(?:\.pdf)?|abstract|article-info))?$/i, '')
+        : '';
+      const doi = rawPreprintDoi ? normalizeDoiToken(rawPreprintDoi) : null;
+      return {
+        source: 'journal',
+        kind: 'preprint_url',
+        normalized: parsed.toString(),
+        id: doi,
+        extensionSupported: false,
+        raw,
+      };
+    }
+  }
+
+  // Journals / PMC / PubMed / DOI
   for (const suffix of JOURNAL_HOST_SUFFIXES) {
     if (hostMatches(host, suffix)) {
       const pmcMatch = parsed.pathname.match(/\/(PMC\d+)/i);
       const pmidMatch = host.includes('pubmed') ? parsed.pathname.match(/^\/(\d{5,9})\/?/) : null;
+      const doiInPath = parsed.pathname.match(/\/doi\/(?:(?:full|abs|abstract|pdf|epdf)\/)?(10\.\d{4,9}\/[^?#]+)/i)
+        || (hostMatches(host, 'doi.org') ? parsed.pathname.match(/^\/(10\.\d{4,9}\/[^?#]+)/i) : null);
+      const extractedDoi = doiInPath ? normalizeDoiToken(decodeURIComponent(doiInPath[1])) : null;
       return {
         source: 'journal',
-        kind: pmcMatch ? 'pmcid_url' : pmidMatch ? 'pmid_url' : 'journal_url',
+        kind: pmcMatch ? 'pmcid_url' : pmidMatch ? 'pmid_url' : extractedDoi ? 'doi_url' : 'journal_url',
         normalized: parsed.toString(),
-        id: pmcMatch ? pmcMatch[1].toUpperCase() : pmidMatch ? pmidMatch[1] : null,
+        id: pmcMatch ? pmcMatch[1].toUpperCase() : pmidMatch ? pmidMatch[1] : extractedDoi,
         raw,
       };
     }

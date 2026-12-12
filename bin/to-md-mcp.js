@@ -9,7 +9,7 @@
  */
 
 import { loadConfig, parseCliArgs } from '../src/config.js';
-import { createBridgePool } from '../src/bridge/bridge-pool.js';
+import { acquireSharedBridgePool } from '../src/bridge/ipc-proxy.js';
 import { createMcpServer, SERVER_INFO } from '../src/mcp-server.js';
 import { runInit } from '../src/cli/init.js';
 import { runDoctor } from '../src/cli/doctor.js';
@@ -70,8 +70,12 @@ async function main() {
     error: (...args) => process.stderr.write(`[to-md-mcp][error] ${args.join(' ')}\n`),
   };
 
-  const bridgePool = createBridgePool({ config, logger });
-  await bridgePool.startAll();
+  const bridgePool = await acquireSharedBridgePool({
+    config,
+    ipcFile: config.ipcFile,
+    logger,
+    allowProxy: true,
+  });
 
   const mcp = createMcpServer({ bridgePool, config });
   const stdio = mcp.startStdio();

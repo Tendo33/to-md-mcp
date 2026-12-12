@@ -1,7 +1,17 @@
 export { loadConfig, parseCliArgs, DEFAULT_PORTS, DEFAULT_SUBDIRS, SOURCES } from './config.js';
-export { classifyTarget, extractArxivId } from './router.js';
+export { classifyTarget, extractArxivId, normalizeDoiToken } from './router.js';
+export { buildQualityReport } from './quality.js';
+export { computeDocId, indexMarkdownDocument, extractSectionMarkdown } from './document-index.js';
+export { createSnapshotCache, DEFAULT_CACHE_DIR } from './storage/snapshot-cache.js';
 export { createWsBridgeServer } from './bridge/ws-bridge.js';
 export { createBridgePool } from './bridge/bridge-pool.js';
+export {
+  acquireSharedBridgePool,
+  createProxyBridgePool,
+  probeLiveIpcDaemon,
+  startIpcHost,
+  DEFAULT_IPC_FILE,
+} from './bridge/ipc-proxy.js';
 export { createMcpServer, MCP_TOOLS, SERVER_INFO, MCP_SPEC_VERSION } from './mcp-server.js';
 export {
   saveMarkdownToDisk,

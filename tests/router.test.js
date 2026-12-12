@@ -37,6 +37,8 @@ test('classifies journal DOIs, PMCIDs, PMIDs, and publisher URLs', () => {
   assert.equal(classifyTarget('PMCID: 7654321').id, 'PMC7654321');
   assert.equal(classifyTarget('PMCID:PMC7654321').id, 'PMC7654321');
   assert.equal(classifyTarget('https://doi.org/10.1038/s41586-023-06647-8)').id, '10.1038/s41586-023-06647-8');
+  assert.equal(classifyTarget('10.1000/x(1)').id, '10.1000/x(1)');
+  assert.equal(classifyTarget('doi:10.1000/x(1)).').id, '10.1000/x(1)');
 
   const pmid = classifyTarget('PMID:38123456');
   assert.equal(pmid.source, 'journal');
@@ -50,7 +52,11 @@ test('classifies journal DOIs, PMCIDs, PMIDs, and publisher URLs', () => {
 
   assert.equal(classifyTarget('https://www.nature.com/articles/s41586-023-06647-8').source, 'journal');
   assert.equal(classifyTarget('https://pmc.ncbi.nlm.nih.gov/articles/PMC9999999/').id, 'PMC9999999');
-  assert.equal(classifyTarget('https://www.biorxiv.org/content/10.1101/2024.01.01.573800v1').source, 'journal');
+  const biorxiv = classifyTarget('https://www.biorxiv.org/content/10.1101/2024.01.01.573800v1');
+  assert.equal(biorxiv.source, 'journal');
+  assert.equal(biorxiv.kind, 'preprint_url');
+  assert.equal(biorxiv.id, '10.1101/2024.01.01.573800');
+  assert.equal(biorxiv.extensionSupported, false);
 });
 
 test('handles unknown URLs, explicit hints, and unsupported protocols', () => {

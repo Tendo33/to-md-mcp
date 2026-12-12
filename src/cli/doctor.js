@@ -6,6 +6,7 @@
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import { SOURCES, loadConfig } from '../config.js';
+import { probeLiveIpcDaemon } from '../bridge/ipc-proxy.js';
 
 function probeBridgePort(host, port, timeoutMs = 1500) {
   return new Promise((resolve) => {
@@ -54,8 +55,19 @@ export async function runDoctor({
     vaultDir: config.vaultDir || null,
     vaultWritable: null,
     offlineFallback: config.offlineFallback,
+    cacheDir: config.cacheDir || null,
+    sharedDaemon: null,
     bridges: {},
   };
+
+  const liveDaemon = await probeLiveIpcDaemon({ config, ipcFile: config.ipcFile });
+  if (liveDaemon) {
+    report.sharedDaemon = {
+      running: true,
+      pid: liveDaemon.info.pid,
+      ipcPort: liveDaemon.info.port,
+    };
+  }
 
   if (config.configExists && process.platform !== 'win32') {
     try {
@@ -110,8 +122,13 @@ export async function runDoctor({
   } else {
     output.write('Vault directory : not configured (pass output_dir per call or run `to-md-mcp init`)\n');
   }
-  output.write(`Offline fallback: ${report.offlineFallback ? 'enabled (arXiv / Europe PMC)' : 'disabled'}\n\n`);
-  output.write('Bridge Ports:\n');
+  output.write(`Offline fallback: ${report.offlineFallback ? 'enabled (arXiv / Europe PMC)' : 'disabled'}\n`);
+  if (report.sharedDaemon?.running) {
+    output.write(`Shared daemon   : running (pid ${report.sharedDaemon.pid}, IPC 127.0.0.1:${report.sharedDaemon.ipcPort})\n`);
+  } else {
+    output.write('Shared daemon   : not running (first client or `to-md-mcp daemon` will host automatically)\n');
+  }
+  output.write('\nBridge Ports:\n');
 
   for (const id of SOURCES) {
     const b = report.bridges[id];

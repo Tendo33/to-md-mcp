@@ -182,14 +182,14 @@ export async function fetchArxivOffline(arxivId, options = {}, { fetchImpl = fet
   }
 
   // 2. Try official arXiv HTML, then ar5iv HTML
-  for (const htmlUrl of [
-    `https://arxiv.org/html/${arxivId}`,
-    `https://ar5iv.labs.arxiv.org/html/${arxivId}`,
+  for (const [htmlUrl, routeName] of [
+    [`https://arxiv.org/html/${arxivId}`, 'offline:arxiv_html'],
+    [`https://ar5iv.labs.arxiv.org/html/${arxivId}`, 'offline:ar5iv_html'],
   ]) {
     try {
       const html = await fetchText(htmlUrl, { fetchImpl, timeoutMs: 25000 });
       if (html && html.length > 500 && !/No HTML available/i.test(html)) {
-        return convertOfflineContent({
+        const converted = convertOfflineContent({
           format: 'arxiv_html',
           content: html,
           url: canonicalUrl,
@@ -202,6 +202,8 @@ export async function fetchArxivOffline(arxivId, options = {}, { fetchImpl = fet
           includeMetadata: options.includeMetadata !== false,
           appendBibtex: Boolean(options.appendBibtex),
         });
+        converted.sourceRoute = routeName;
+        return converted;
       }
     } catch {
       // Try next mirror
@@ -224,7 +226,12 @@ export async function fetchArxivOffline(arxivId, options = {}, { fetchImpl = fet
       includeMetadata: options.includeMetadata !== false,
       appendBibtex: Boolean(options.appendBibtex),
     });
-    converted.partial = true;
+    converted.partial = {
+      reason: 'no_html',
+      message: 'arXiv HTML unavailable offline; returned Atom metadata and abstract.',
+    };
+    converted.abstractOnly = true;
+    converted.sourceRoute = 'offline:arxiv_abstract';
     return converted;
   }
 
@@ -240,9 +247,10 @@ export async function fetchJournalOffline(target, options = {}, { fetchImpl = fe
   let pmcid = target.kind === 'pmcid' || target.kind === 'pmcid_url' ? target.id : null;
   let metaFallback = null;
 
-  // Resolve PMID or DOI to PMCID via Europe PMC search API
-  if (!pmcid && (target.kind === 'pmid' || target.kind === 'pmid_url' || target.kind === 'doi')) {
-    const query = target.kind === 'doi'
+  // Resolve PMID or DOI (including preprint/publisher URLs with extracted DOI) to PMCID via Europe PMC search API
+  const isDoiLike = target.kind === 'doi' || target.kind === 'doi_url' || target.kind === 'preprint_url';
+  if (!pmcid && target.id && (target.kind === 'pmid' || target.kind === 'pmid_url' || isDoiLike)) {
+    const query = isDoiLike
       ? `DOI:"${target.id}"`
       : `EXT_ID:${target.id}`;
     const searchUrl = `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(query)}&format=json&resultType=core&pageSize=1`;
@@ -256,7 +264,7 @@ export async function fetchJournalOffline(target, options = {}, { fetchImpl = fe
         authors: (hit.authorString || '').split(/,\s*/).filter(Boolean),
         year: String(hit.pubYear || ''),
         journal: hit.journalTitle || '',
-        doi: hit.doi || (target.kind === 'doi' ? target.id : ''),
+        doi: hit.doi || (isDoiLike ? target.id : ''),
         abstract: hit.abstractText || '',
       };
     }
@@ -267,7 +275,7 @@ export async function fetchJournalOffline(target, options = {}, { fetchImpl = fe
     try {
       const xml = await fetchText(xmlUrl, { fetchImpl, timeoutMs: 25000 });
       if (xml && xml.includes('<article')) {
-        return convertOfflineContent({
+        const converted = convertOfflineContent({
           format: 'jats_xml',
           content: xml,
           url: target.normalized || `https://pmc.ncbi.nlm.nih.gov/articles/${pmcid}/`,
@@ -277,6 +285,8 @@ export async function fetchJournalOffline(target, options = {}, { fetchImpl = fe
           includeMetadata: options.includeMetadata !== false,
           appendBibtex: Boolean(options.appendBibtex),
         });
+        converted.sourceRoute = 'offline:europe_pmc_jats';
+        return converted;
       }
     } catch {
       // Fall through to abstract check if allowed
@@ -300,7 +310,12 @@ export async function fetchJournalOffline(target, options = {}, { fetchImpl = fe
       includeMetadata: options.includeMetadata !== false,
       appendBibtex: Boolean(options.appendBibtex),
     });
-    converted.partial = true;
+    converted.partial = {
+      reason: 'abstract_only',
+      message: 'Open-Access full text unavailable offline; returned Europe PMC metadata and abstract.',
+    };
+    converted.abstractOnly = true;
+    converted.sourceRoute = 'offline:europe_pmc_abstract';
     return converted;
   }
 

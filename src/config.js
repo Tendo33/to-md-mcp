@@ -222,6 +222,23 @@ export function loadConfig({
     ? Math.min(600000, Math.floor(rawTimeout))
     : 90000;
 
+  const cacheDirRaw = expandHome(
+    String(flags['cache-dir'] || env.TO_MD_CACHE_DIR || fileCfg.cacheDir || path.join(os.homedir(), '.to-md-mcp', 'cache')),
+  );
+  const cacheDir = cacheDirRaw ? path.resolve(cacheDirRaw) : '';
+
+  const rawCacheTtl = Number(
+    flags['cache-ttl-ms'] || env.TO_MD_CACHE_TTL_MS || fileCfg.cacheTtlMs || 24 * 60 * 60 * 1000,
+  );
+  const cacheTtlMs = Number.isFinite(rawCacheTtl) && rawCacheTtl >= 0
+    ? Math.floor(rawCacheTtl)
+    : 24 * 60 * 60 * 1000;
+
+  const ipcFileRaw = expandHome(
+    String(flags['ipc-file'] || env.TO_MD_IPC_FILE || fileCfg.ipcFile || path.join(os.homedir(), '.to-md-mcp', 'daemon.json')),
+  );
+  const ipcFile = ipcFileRaw ? path.resolve(ipcFileRaw) : '';
+
   const sources = {};
   for (const id of SOURCES) {
     const meta = SOURCE_META[id];
@@ -257,6 +274,9 @@ export function loadConfig({
     host: '127.0.0.1',
     token: sharedToken,
     vaultDir,
+    cacheDir,
+    cacheTtlMs,
+    ipcFile,
     offlineFallback,
     requestTimeoutMs,
     sources,

@@ -5,7 +5,7 @@
  */
 
 import { SOURCES, loadConfig } from '../config.js';
-import { createBridgePool } from '../bridge/bridge-pool.js';
+import { acquireSharedBridgePool } from '../bridge/ipc-proxy.js';
 
 export async function runDaemon({
   flags = {},
@@ -19,17 +19,25 @@ export async function runDaemon({
     error: (...args) => output.write(`[error] ${args.join(' ')}\n`),
   };
 
-  const pool = createBridgePool({ config, logger });
-  const bound = await pool.startAll();
+  const pool = await acquireSharedBridgePool({
+    config,
+    ipcFile: config.ipcFile,
+    logger,
+    allowProxy: false,
+  });
+  const bound = pool.bound || {};
 
   output.write('\nto-md-mcp daemon started (Ctrl+C to stop)\n');
   for (const id of SOURCES) {
     const r = bound[id];
-    if (r.ok) {
+    if (r?.ok) {
       output.write(`  - ${id.padEnd(7)} listening on ws://${r.address.host}:${r.address.port}\n`);
     } else {
-      output.write(`  - ${id.padEnd(7)} FAILED on port ${config.sources[id].port}: ${r.error}\n`);
+      output.write(`  - ${id.padEnd(7)} FAILED on port ${config.sources[id].port}: ${r?.error || 'unknown error'}\n`);
     }
+  }
+  if (pool.ipcHost) {
+    output.write(`  - IPC     : http://${pool.ipcHost.host}:${pool.ipcHost.port} (shared multi-client bridge)\n`);
   }
   output.write(`  - Vault   : ${config.vaultDir || '(not configured — set TO_MD_VAULT_DIR or run init)'}\n\n`);
 

@@ -6,6 +6,9 @@
 import readline from 'node:readline';
 import { SOURCES, expandHome } from './config.js';
 import { classifyTarget } from './router.js';
+import { buildQualityReport } from './quality.js';
+import { extractSectionMarkdown } from './document-index.js';
+import { createSnapshotCache } from './storage/snapshot-cache.js';
 import {
   estimateMarkdownStats,
   resolveSafeSubdir,
@@ -125,8 +128,95 @@ export const MCP_TOOLS = [
         include_comments: { type: 'boolean' },
         max_answers: { type: 'integer' },
         min_vote_count: { type: 'integer' },
+        cache_policy: {
+          type: 'string',
+          enum: ['bypass', 'prefer_cache', 'refresh', 'cache_only'],
+          description: 'Local snapshot cache policy (default: bypass for read_url; cached snapshots are always updated after fetch)',
+        },
       },
       required: ['url'],
+    },
+  },
+  {
+    name: 'inspect_document',
+    description:
+      'Fetch (or load from local snapshot cache) a document and return ONLY its compact structure: docId, resourceUri, QualityReport (completeness/abstract-only/truncation/warnings), section outline with token estimates, tables summary, equation count, and reference count. Use this before read_section/get_table/list_references to avoid filling the context window with a 50k-token paper.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        url: {
+          type: 'string',
+          description: 'URL or academic identifier (optional if doc_id is provided)',
+        },
+        doc_id: {
+          type: 'string',
+          description: 'Cached document ID returned by a previous inspect_document, read_url, or save_url call',
+        },
+        source: {
+          type: 'string',
+          enum: ['zhihu', 'arxiv', 'journal'],
+        },
+        allow_abstract: { type: 'boolean' },
+        cache_policy: {
+          type: 'string',
+          enum: ['prefer_cache', 'refresh', 'cache_only'],
+          description: 'Cache lookup behavior (default: prefer_cache)',
+        },
+      },
+    },
+  },
+  {
+    name: 'read_section',
+    description:
+      'Read a single section (and optionally its subsections) from a cached or fetched document by section_id (e.g. "sec-2") or heading substring, with optional token budget capping.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        doc_id: { type: 'string', description: 'Cached document ID from inspect_document' },
+        url: { type: 'string', description: 'URL or academic identifier (auto-fetches/caches if doc_id is omitted)' },
+        source: { type: 'string', enum: ['zhihu', 'arxiv', 'journal'] },
+        section_id: { type: 'string', description: 'Section ID from outline (e.g. "sec-2") or section slug' },
+        heading: { type: 'string', description: 'Case-insensitive section heading substring (e.g. "Methods", "Experiments")' },
+        include_subsections: { type: 'boolean', description: 'Include nested child subsections (default: true)' },
+        max_tokens: { type: 'integer', description: 'Optional soft token budget to cap returned section text' },
+        allow_abstract: { type: 'boolean' },
+        cache_policy: { type: 'string', enum: ['prefer_cache', 'refresh', 'cache_only'] },
+      },
+    },
+  },
+  {
+    name: 'get_table',
+    description:
+      'Extract structured GFM table(s) (caption, headers, rows, and Markdown) from a cached or fetched document. Omit table_id/table_index to list all tables.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        doc_id: { type: 'string' },
+        url: { type: 'string' },
+        source: { type: 'string', enum: ['zhihu', 'arxiv', 'journal'] },
+        table_id: { type: 'string', description: 'Table ID such as "tbl-1"' },
+        table_index: { type: 'integer', description: '1-based table index' },
+        allow_abstract: { type: 'boolean' },
+        cache_policy: { type: 'string', enum: ['prefer_cache', 'refresh', 'cache_only'] },
+      },
+    },
+  },
+  {
+    name: 'list_references',
+    description:
+      'List parsed references/citations (with extracted DOI, arXiv ID, and URL) from a cached or fetched document, with pagination and keyword filtering.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        doc_id: { type: 'string' },
+        url: { type: 'string' },
+        source: { type: 'string', enum: ['zhihu', 'arxiv', 'journal'] },
+        query: { type: 'string', description: 'Optional case-insensitive filter across reference text/DOI/arXiv ID' },
+        offset: { type: 'integer', description: '0-based start offset (default: 0)' },
+        limit: { type: 'integer', description: 'Max references to return (default: 25, max: 100)' },
+        allow_abstract: { type: 'boolean' },
+        cache_policy: { type: 'string', enum: ['prefer_cache', 'refresh', 'cache_only'] },
+      },
     },
   },
   {
@@ -275,12 +365,13 @@ function resolveOutputDir(config, source, explicitDir) {
   return '';
 }
 
-async function persistExportResult({ result, outputDir, source, config, overwrite = true, imageDir }) {
+async function persistExportResult({ result, outputDir, source, config, overwrite = true, imageDir, quality = null, docId = null }) {
   if (!outputDir) {
     throw new Error(
       'output_dir is required because TO_MD_VAULT_DIR is not configured. Pass output_dir or run `npx to-md-mcp init`.',
     );
   }
+  const qualityReport = quality || buildQualityReport(result, { source, mode: result.mode || 'extension' });
   // zhihu-md RPC returns `splitFiles` + `folderName`, while vault_save push uses `files` + `subdir`
   const splitFiles = Array.isArray(result.splitFiles) && result.splitFiles.length > 0
     ? result.splitFiles
@@ -304,6 +395,8 @@ async function persistExportResult({ result, outputDir, source, config, overwrit
       savedFiles: saved.savedFiles,
       savedImages: saved.savedImages,
       estimatedTokens: saved.estimatedTokens,
+      partial: qualityReport.partial,
+      quality: qualityReport,
     };
   }
 
@@ -326,7 +419,9 @@ async function persistExportResult({ result, outputDir, source, config, overwrit
     bytes: saved.bytes,
     estimatedTokens: saved.estimatedTokens,
     readingMinutes: saved.readingMinutes,
-    partial: Boolean(result.partial),
+    partial: qualityReport.partial,
+    quality: qualityReport,
+    ...(docId ? { docId, resourceUri: `tomd://doc/${docId}` } : {}),
   };
 }
 
@@ -337,64 +432,107 @@ export function createMcpServer({
   bridgePool,
   config,
   fetchImpl = fetch,
+  snapshotCache = null,
 }) {
+  const cache = snapshotCache || createSnapshotCache({
+    cacheDir: config?.cacheDir || '',
+    ttlMs: config?.cacheTtlMs,
+    persist: Boolean(config?.cacheDir),
+  });
+
+  async function runOfflineFallback(target, args = {}, { fallbackUsed = false, fallbackReason = null } = {}) {
+    const source = target.source;
+    if (source === 'arxiv') {
+      const res = await fetchArxivOffline(
+        target.id || target.raw,
+        {
+          frontMatterStyle: args.front_matter_style,
+          customTags: args.custom_tags,
+          includeMetadata: args.include_metadata,
+          appendBibtex: args.append_bibtex,
+        },
+        { fetchImpl },
+      );
+      return { ...res, fallbackUsed, fallbackReason };
+    }
+    if (source === 'journal') {
+      const res = await fetchJournalOffline(
+        target,
+        {
+          frontMatterStyle: args.front_matter_style,
+          customTags: args.custom_tags,
+          includeMetadata: args.include_metadata,
+          appendBibtex: args.append_bibtex,
+          allowAbstract: args.allow_abstract,
+        },
+        { fetchImpl },
+      );
+      return { ...res, fallbackUsed, fallbackReason };
+    }
+    return null;
+  }
+
   async function fetchViaSource(target, args = {}, { downloadImages = false } = {}) {
     const source = target.source;
     const bridge = bridgePool.getBridge(source);
     const bridgeOptions = extractBridgeOptions(source, args);
 
-    if (bridge && bridge.isConnected()) {
-      if (source === 'arxiv') {
-        const res = await bridge.call('export_paper', {
-          paper: target.id || target.normalized,
-          options: bridgeOptions,
-        });
-        return { ...res, mode: 'extension' };
-      }
-      if (source === 'journal') {
+    const canUseExtension = Boolean(
+      bridge
+      && target.extensionSupported !== false
+      && (typeof bridge.checkConnected === 'function' ? await bridge.checkConnected() : bridge.isConnected()),
+    );
+
+    if (canUseExtension) {
+      try {
+        if (source === 'arxiv') {
+          const res = await bridge.call('export_paper', {
+            paper: target.id || target.normalized,
+            options: bridgeOptions,
+          });
+          return { ...res, mode: 'extension' };
+        }
+        if (source === 'journal') {
+          const res = await bridge.call('export_url', {
+            url: target.normalized,
+            downloadImages,
+            allowAbstract: Boolean(args.allow_abstract),
+            options: bridgeOptions,
+          });
+          return { ...res, mode: 'extension' };
+        }
         const res = await bridge.call('export_url', {
           url: target.normalized,
           downloadImages,
-          allowAbstract: Boolean(args.allow_abstract),
           options: bridgeOptions,
         });
         return { ...res, mode: 'extension' };
+      } catch (extErr) {
+        if (config.offlineFallback && (source === 'arxiv' || source === 'journal')) {
+          try {
+            const offlineRes = await runOfflineFallback(target, args, {
+              fallbackUsed: true,
+              fallbackReason: extErr?.message || 'Extension export failed',
+            });
+            if (offlineRes) return offlineRes;
+          } catch {
+            // Re-throw original extension error if offline cascade also fails
+          }
+        }
+        throw extErr;
       }
-      const res = await bridge.call('export_url', {
-        url: target.normalized,
-        downloadImages,
-        options: bridgeOptions,
-      });
-      return { ...res, mode: 'extension' };
     }
 
-    // Extension offline -> check offline fallback
-    if (config.offlineFallback) {
-      if (source === 'arxiv') {
-        return fetchArxivOffline(
-          target.id || target.raw,
-          {
-            frontMatterStyle: args.front_matter_style,
-            customTags: args.custom_tags,
-            includeMetadata: args.include_metadata,
-            appendBibtex: args.append_bibtex,
-          },
-          { fetchImpl },
-        );
-      }
-      if (source === 'journal') {
-        return fetchJournalOffline(
-          target,
-          {
-            frontMatterStyle: args.front_matter_style,
-            customTags: args.custom_tags,
-            includeMetadata: args.include_metadata,
-            appendBibtex: args.append_bibtex,
-            allowAbstract: args.allow_abstract,
-          },
-          { fetchImpl },
-        );
-      }
+    // Extension offline or unsupported preprint -> check offline fallback
+    if (config.offlineFallback && (source === 'arxiv' || source === 'journal')) {
+      const fallbackReason = target.extensionSupported === false
+        ? `${target.kind} is not yet supported by journal-md extension; resolved via offline Europe PMC`
+        : null;
+      const offlineRes = await runOfflineFallback(target, args, {
+        fallbackUsed: Boolean(fallbackReason),
+        fallbackReason,
+      });
+      if (offlineRes) return offlineRes;
     }
 
     const srcCfg = config.sources[source];
@@ -404,9 +542,203 @@ export function createMcpServer({
     );
   }
 
+  function cacheKeyForTarget(target) {
+    return `${target.source}:${target.id || target.normalized || target.raw}`;
+  }
+
+  async function resolveDocumentEntry(args = {}, { defaultPolicy = 'prefer_cache' } = {}) {
+    const policy = args.cache_policy || defaultPolicy;
+
+    if (args.doc_id) {
+      const hit = cache.getByDocId(args.doc_id, { allowStale: policy !== 'refresh' });
+      if (hit && policy !== 'refresh') {
+        return { entry: hit, cached: true };
+      }
+      if (!args.url && !hit?.url) {
+        throw new Error(`Document "${args.doc_id}" was not found in local snapshot cache. Pass url to fetch it.`);
+      }
+      if (policy === 'cache_only') {
+        if (!hit) throw new Error(`Document "${args.doc_id}" not found in local snapshot cache (cache_policy=cache_only).`);
+        return { entry: hit, cached: true };
+      }
+      args = { ...args, url: args.url || hit.url, source: args.source || hit.source };
+    }
+
+    if (!args.url) {
+      throw new Error('Either doc_id or url is required.');
+    }
+
+    const target = classifyTarget(args.url, { hint: args.source });
+    if (!target.source) {
+      throw new Error(
+        `Could not route "${args.url}" to zhihu-md, arxiv-md, or journal-md. `
+        + 'Pass a Zhihu URL, arXiv URL/ID, DOI/PMCID/PMID, supported journal URL, or set `source` explicitly.',
+      );
+    }
+
+    const key = cacheKeyForTarget(target);
+    if (policy === 'prefer_cache' || policy === 'cache_only') {
+      const hit = cache.getByKey(key, { allowStale: policy === 'cache_only' });
+      if (hit) {
+        return { entry: hit, cached: true, target };
+      }
+      if (policy === 'cache_only') {
+        throw new Error(`No cached snapshot found for "${args.url}" (cache_policy=cache_only).`);
+      }
+    }
+
+    const result = await fetchViaSource(target, args, { downloadImages: false });
+    const markdown = String(result.content ?? result.markdown ?? '');
+    const quality = buildQualityReport(result, {
+      source: target.source,
+      mode: result.mode || 'extension',
+      fallbackUsed: result.fallbackUsed,
+      fallbackReason: result.fallbackReason,
+    });
+    const entry = cache.put({
+      key,
+      url: target.normalized || args.url,
+      source: target.source,
+      mode: result.mode || 'extension',
+      title: result.title || '',
+      filename: result.filename || '',
+      markdown,
+      quality,
+      metadata: result.metadata || null,
+    });
+    return { entry, cached: false, target, rawResult: result };
+  }
+
   async function executeTool(name, args = {}) {
     if (name === 'bridge_status') {
-      return bridgePool.getStatus();
+      return typeof bridgePool.getStatusAsync === 'function'
+        ? bridgePool.getStatusAsync()
+        : bridgePool.getStatus();
+    }
+
+    if (name === 'inspect_document') {
+      const { entry, cached } = await resolveDocumentEntry(args, { defaultPolicy: 'prefer_cache' });
+      return {
+        docId: entry.docId,
+        resourceUri: `tomd://doc/${entry.docId}`,
+        source: entry.source,
+        mode: entry.mode,
+        cached,
+        url: entry.url,
+        title: entry.title,
+        filename: entry.filename,
+        quality: entry.quality,
+        stats: entry.index.stats,
+        outline: entry.index.sections.map((s) => ({
+          id: s.id,
+          index: s.index,
+          level: s.level,
+          title: s.title,
+          estimatedTokens: s.estimatedTokens,
+          preview: s.preview,
+        })),
+        tables: entry.index.tables.map((t) => ({
+          id: t.id,
+          index: t.index,
+          sectionId: t.sectionId,
+          caption: t.caption,
+          headers: t.headers,
+          rowCount: t.rowCount,
+        })),
+        equations: entry.index.equations.map((e) => ({
+          id: e.id,
+          index: e.index,
+          sectionId: e.sectionId,
+          preview: e.tex.slice(0, 120),
+        })),
+      };
+    }
+
+    if (name === 'read_section') {
+      const { entry, cached } = await resolveDocumentEntry(args, { defaultPolicy: 'prefer_cache' });
+      const extracted = extractSectionMarkdown(entry.markdown, entry.index, {
+        sectionId: args.section_id || null,
+        heading: args.heading || null,
+        includeSubsections: args.include_subsections !== false,
+        maxTokens: args.max_tokens ?? null,
+      });
+      if (!extracted) {
+        const available = entry.index.sections.map((s) => `${s.id} (${s.title})`).slice(0, 20).join(', ');
+        throw new Error(
+          `Section not found in ${entry.docId}. Available sections: ${available || 'none'}`,
+        );
+      }
+      return {
+        docId: entry.docId,
+        resourceUri: `tomd://doc/${entry.docId}/section/${extracted.section.id}`,
+        title: entry.title,
+        cached,
+        quality: entry.quality,
+        section: extracted.section,
+        truncatedToBudget: extracted.truncatedToBudget,
+        nextSectionId: extracted.nextSectionId,
+        nextSectionTitle: extracted.nextSectionTitle,
+        markdown: extracted.markdown,
+      };
+    }
+
+    if (name === 'get_table') {
+      const { entry, cached } = await resolveDocumentEntry(args, { defaultPolicy: 'prefer_cache' });
+      const tables = entry.index.tables || [];
+      if (args.table_id || args.table_index != null) {
+        const wantedId = args.table_id ? String(args.table_id).trim().toLowerCase() : null;
+        const wantedIdx = args.table_index != null ? Number(args.table_index) : null;
+        const match = tables.find((t) => (wantedId && t.id.toLowerCase() === wantedId) || (wantedIdx && t.index === wantedIdx));
+        if (!match) {
+          throw new Error(`Table not found in ${entry.docId}. Total tables: ${tables.length}`);
+        }
+        return {
+          docId: entry.docId,
+          title: entry.title,
+          cached,
+          quality: entry.quality,
+          table: match,
+        };
+      }
+      return {
+        docId: entry.docId,
+        title: entry.title,
+        cached,
+        tableCount: tables.length,
+        tables: tables.map((t) => ({
+          id: t.id,
+          index: t.index,
+          sectionId: t.sectionId,
+          caption: t.caption,
+          headers: t.headers,
+          rowCount: t.rowCount,
+        })),
+      };
+    }
+
+    if (name === 'list_references') {
+      const { entry, cached } = await resolveDocumentEntry(args, { defaultPolicy: 'prefer_cache' });
+      const allRefs = entry.index.references || [];
+      const q = args.query ? String(args.query).trim().toLowerCase() : '';
+      const filtered = q
+        ? allRefs.filter((r) => (
+          r.text.toLowerCase().includes(q)
+          || (r.doi && r.doi.toLowerCase().includes(q))
+          || (r.arxivId && r.arxivId.toLowerCase().includes(q))
+        ))
+        : allRefs;
+      const offset = Math.max(0, Number.parseInt(String(args.offset ?? 0), 10) || 0);
+      const limit = Math.max(1, Math.min(100, Number.parseInt(String(args.limit ?? 25), 10) || 25));
+      return {
+        docId: entry.docId,
+        title: entry.title,
+        cached,
+        totalReferences: allRefs.length,
+        matchedCount: filtered.length,
+        offset,
+        limit,
+        references: filtered.slice(offset, offset + limit),
+      };
     }
 
     if (name === 'convert_offline') {
@@ -426,22 +758,41 @@ export function createMcpServer({
         includeMetadata: args.include_metadata !== false,
         appendBibtex: Boolean(args.append_bibtex),
       });
+      const source = args.format === 'arxiv_html' ? 'arxiv' : args.format === 'jats_xml' ? 'journal' : 'zhihu';
+      const quality = buildQualityReport(converted, { source, mode: 'offline' });
+      const cachedEntry = cache.put({
+        key: args.url || `offline:${converted.title}:${converted.content.length}`,
+        url: args.url || '',
+        source,
+        mode: 'offline',
+        title: converted.title,
+        filename: converted.filename,
+        markdown: converted.content,
+        quality,
+        metadata: converted.metadata || null,
+      });
       if (args.output_dir) {
         return persistExportResult({
           result: converted,
           outputDir: args.output_dir,
-          source: args.format === 'arxiv_html' ? 'arxiv' : args.format === 'jats_xml' ? 'journal' : 'zhihu',
+          source,
           config,
           overwrite: args.overwrite !== false,
+          quality,
+          docId: cachedEntry.docId,
         });
       }
       const stats = estimateMarkdownStats(converted.content);
       return {
         mode: 'offline',
+        docId: cachedEntry.docId,
+        resourceUri: `tomd://doc/${cachedEntry.docId}`,
         title: converted.title,
         filename: converted.filename,
         estimatedTokens: stats.estimatedTokens,
         readingMinutes: stats.readingMinutes,
+        partial: quality.partial,
+        quality,
         markdown: converted.content,
       };
     }
@@ -456,8 +807,54 @@ export function createMcpServer({
       }
 
       const wantSave = name === 'save_url';
+      const policy = !wantSave && args.cache_policy ? args.cache_policy : 'bypass';
+      if (!wantSave && (policy === 'prefer_cache' || policy === 'cache_only')) {
+        const hit = cache.getByKey(cacheKeyForTarget(target), { allowStale: policy === 'cache_only' });
+        if (hit) {
+          const stats = estimateMarkdownStats(hit.markdown);
+          return {
+            source: hit.source,
+            mode: hit.mode,
+            cached: true,
+            docId: hit.docId,
+            resourceUri: `tomd://doc/${hit.docId}`,
+            title: hit.title,
+            filename: hit.filename,
+            estimatedTokens: stats.estimatedTokens,
+            readingMinutes: stats.readingMinutes,
+            partial: Boolean(hit.quality?.partial),
+            quality: hit.quality,
+            markdown: hit.markdown,
+          };
+        }
+        if (policy === 'cache_only') {
+          throw new Error(`No cached snapshot found for "${args.url}" (cache_policy=cache_only).`);
+        }
+      }
+
       const downloadImages = wantSave && args.download_images !== false;
       const result = await fetchViaSource(target, args, { downloadImages });
+      const markdown = String(result.content ?? result.markdown ?? '');
+      const quality = buildQualityReport(result, {
+        source: target.source,
+        mode: result.mode || 'extension',
+        fallbackUsed: result.fallbackUsed,
+        fallbackReason: result.fallbackReason,
+      });
+
+      const cachedEntry = markdown
+        ? cache.put({
+          key: cacheKeyForTarget(target),
+          url: target.normalized || args.url,
+          source: target.source,
+          mode: result.mode || 'extension',
+          title: result.title || '',
+          filename: result.filename || '',
+          markdown,
+          quality,
+          metadata: result.metadata || null,
+        })
+        : null;
 
       if (wantSave) {
         const outputDir = resolveOutputDir(config, target.source, args.output_dir);
@@ -467,19 +864,23 @@ export function createMcpServer({
           source: target.source,
           config,
           overwrite: args.overwrite !== false,
+          quality,
+          docId: cachedEntry?.docId || null,
         });
       }
 
-      const markdown = String(result.content ?? result.markdown ?? '');
       const stats = estimateMarkdownStats(markdown);
       return {
         source: target.source,
         mode: result.mode || 'extension',
+        docId: cachedEntry?.docId || null,
+        resourceUri: cachedEntry ? `tomd://doc/${cachedEntry.docId}` : null,
         title: result.title || '',
         filename: result.filename || '',
         estimatedTokens: stats.estimatedTokens,
         readingMinutes: stats.readingMinutes,
-        partial: Boolean(result.partial),
+        partial: quality.partial,
+        quality,
         markdown,
       };
     }
@@ -518,6 +919,21 @@ export function createMcpServer({
         });
       }
 
+      const markdown = String(result.content ?? result.markdown ?? '');
+      const quality = buildQualityReport(result, { source: chosenSource, mode: 'extension' });
+      const cachedEntry = markdown
+        ? cache.put({
+          key: result.url ? `${chosenSource}:${result.url}` : `${chosenSource}:active:${result.title || Date.now()}`,
+          url: result.url || '',
+          source: chosenSource,
+          mode: 'extension',
+          title: result.title || '',
+          filename: result.filename || '',
+          markdown,
+          quality,
+        })
+        : null;
+
       if (wantSave) {
         return persistExportResult({
           result: { ...result, mode: 'extension' },
@@ -525,18 +941,23 @@ export function createMcpServer({
           source: chosenSource,
           config,
           overwrite: args.overwrite !== false,
+          quality,
+          docId: cachedEntry?.docId || null,
         });
       }
 
-      const markdown = String(result.content ?? result.markdown ?? '');
       const stats = estimateMarkdownStats(markdown);
       return {
         source: chosenSource,
         mode: 'extension',
+        docId: cachedEntry?.docId || null,
+        resourceUri: cachedEntry ? `tomd://doc/${cachedEntry.docId}` : null,
         title: result.title || '',
         filename: result.filename || '',
         estimatedTokens: stats.estimatedTokens,
         readingMinutes: stats.readingMinutes,
+        partial: quality.partial,
+        quality,
         markdown,
       };
     }
@@ -630,7 +1051,7 @@ export function createMcpServer({
           id,
           result: {
             protocolVersion: MCP_SPEC_VERSION,
-            capabilities: { tools: {} },
+            capabilities: { tools: {}, resources: {} },
             serverInfo: SERVER_INFO,
           },
         };
@@ -641,6 +1062,80 @@ export function createMcpServer({
       if (method === 'tools/list') {
         return { jsonrpc: '2.0', id, result: { tools: MCP_TOOLS } };
       }
+      if (method === 'resources/list') {
+        const resources = cache.list().map((entry) => ({
+          uri: `tomd://doc/${entry.docId}`,
+          name: entry.title || entry.filename || entry.docId,
+          description: `[${entry.source}] ${entry.index.stats.sectionCount} sections, ~${entry.index.stats.estimatedTokens} tokens${entry.quality?.partial ? ' (partial)' : ''}`,
+          mimeType: 'text/markdown',
+        }));
+        return { jsonrpc: '2.0', id, result: { resources } };
+      }
+      if (method === 'resources/templates/list') {
+        return {
+          jsonrpc: '2.0',
+          id,
+          result: {
+            resourceTemplates: [
+              {
+                uriTemplate: 'tomd://doc/{docId}',
+                name: 'Cached Markdown Document',
+                description: 'Full Markdown content of a cached document',
+                mimeType: 'text/markdown',
+              },
+              {
+                uriTemplate: 'tomd://doc/{docId}/section/{sectionId}',
+                name: 'Cached Document Section',
+                description: 'Targeted section Markdown from a cached document',
+                mimeType: 'text/markdown',
+              },
+            ],
+          },
+        };
+      }
+      if (method === 'resources/read') {
+        const uri = String(params?.uri || '').trim();
+        const secMatch = uri.match(/^tomd:\/\/doc\/([a-zA-Z0-9_-]+)\/section\/([a-zA-Z0-9_-]+)$/);
+        const docMatch = !secMatch ? uri.match(/^tomd:\/\/doc\/([a-zA-Z0-9_-]+)$/) : null;
+        if (!secMatch && !docMatch) {
+          return {
+            jsonrpc: '2.0',
+            id,
+            error: { code: -32602, message: `Unsupported resource URI: ${uri}` },
+          };
+        }
+        const docId = secMatch ? secMatch[1] : docMatch[1];
+        const entry = cache.getByDocId(docId, { allowStale: true });
+        if (!entry) {
+          return {
+            jsonrpc: '2.0',
+            id,
+            error: { code: -32002, message: `Resource not found: ${uri}` },
+          };
+        }
+        let text = entry.markdown;
+        if (secMatch) {
+          const extracted = extractSectionMarkdown(entry.markdown, entry.index, {
+            sectionId: secMatch[2],
+            includeSubsections: true,
+          });
+          if (!extracted) {
+            return {
+              jsonrpc: '2.0',
+              id,
+              error: { code: -32002, message: `Section not found: ${uri}` },
+            };
+          }
+          text = extracted.markdown;
+        }
+        return {
+          jsonrpc: '2.0',
+          id,
+          result: {
+            contents: [{ uri, mimeType: 'text/markdown', text }],
+          },
+        };
+      }
       if (method === 'tools/call') {
         const toolName = params?.name;
         const toolArgs = params?.arguments || {};
@@ -648,7 +1143,7 @@ export function createMcpServer({
           const output = await executeTool(toolName, toolArgs);
           const text = typeof output === 'string'
             ? output
-            : output && typeof output.markdown === 'string' && Object.keys(output).length <= 8
+            : output && typeof output.markdown === 'string'
               ? `${JSON.stringify({ ...output, markdown: undefined }, null, 2)}\n\n${output.markdown}`
               : JSON.stringify(output, null, 2);
           return {

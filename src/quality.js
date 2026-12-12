@@ -1,0 +1,106 @@
+/**
+ * Unified QualityReport contract for to-md-mcp.
+ * Normalizes completeness, truncation, abstract-only, image failure, and integrity
+ * signals across zhihu-md, arxiv-md, journal-md, and offline fallback pipelines.
+ */
+
+function pushWarning(list, seen, msg) {
+  const s = String(msg ?? '').trim();
+  if (!s || seen.has(s)) return;
+  seen.add(s);
+  list.push(s);
+}
+
+/**
+ * Build a standardized QualityReport from an extension or offline export result.
+ * @param {Record<string, any>} [result]
+ * @param {{ source?: string, mode?: string, fallbackUsed?: boolean, fallbackReason?: string | null }} [ctx]
+ */
+export function buildQualityReport(result = {}, ctx = {}) {
+  const res = result && typeof result === 'object' ? result : {};
+  const mode = ctx.mode || res.mode || 'extension';
+  const integrity = res.integrity && typeof res.integrity === 'object' ? res.integrity : null;
+  const partialObj = res.partial && typeof res.partial === 'object' ? res.partial : null;
+
+  const abstractOnly = Boolean(
+    res.abstractOnly
+    || res.source === 'arxiv-abstract'
+    || res.sourceRoute === 'offline:arxiv_abstract'
+    || res.sourceRoute === 'offline:europe_pmc_abstract'
+    || partialObj?.reason === 'no_html'
+    || partialObj?.reason === 'abstract_only',
+  );
+
+  const incomplete = Boolean(
+    res.incomplete
+    || integrity?.incomplete
+    || integrity?.isIncomplete,
+  );
+
+  const truncated = Boolean(res.truncated);
+  const partial = Boolean(res.partial || abstractOnly || incomplete || truncated);
+  const complete = !partial;
+
+  const failedImages = Number.isFinite(Number(res.failedImages)) ? Math.max(0, Number(res.failedImages)) : 0;
+  const keptImages = Number.isFinite(Number(res.keptImages)) ? Math.max(0, Number(res.keptImages)) : 0;
+
+  const route = String(
+    res.sourceRoute
+    || (res.route ? `${mode}:${res.route}` : '')
+    || (res.source && mode === 'extension' ? `${mode}:${res.source}` : '')
+    || mode,
+  );
+
+  const fallbackUsed = Boolean(ctx.fallbackUsed || res.fallbackUsed);
+  const fallbackReason = ctx.fallbackReason || res.fallbackReason || null;
+
+  const warnings = [];
+  const seen = new Set();
+
+  if (fallbackUsed && fallbackReason) {
+    pushWarning(warnings, seen, `Fell back to offline conversion: ${fallbackReason}`);
+  }
+  if (abstractOnly) {
+    pushWarning(warnings, seen, partialObj?.message || 'Only abstract/metadata was exported; full text was unavailable.');
+  } else if (partialObj?.message) {
+    pushWarning(warnings, seen, partialObj.message);
+  }
+  if (truncated) {
+    const truncMsg = typeof res.truncated === 'object' && res.truncated.message
+      ? res.truncated.message
+      : typeof res.truncated === 'string'
+        ? res.truncated
+        : 'Content was truncated during export (e.g. answer or scroll limit reached).';
+    pushWarning(warnings, seen, truncMsg);
+  }
+  if (incomplete) {
+    pushWarning(warnings, seen, 'Document conversion may be incomplete (missing sections or truncated source).');
+  }
+  if (Array.isArray(res.notices)) {
+    for (const n of res.notices) pushWarning(warnings, seen, n);
+  }
+  if (Array.isArray(integrity?.warnings)) {
+    for (const w of integrity.warnings) pushWarning(warnings, seen, w);
+  }
+  if (Array.isArray(integrity?.missingSections) && integrity.missingSections.length > 0) {
+    pushWarning(warnings, seen, `Missing sections: ${integrity.missingSections.join(', ')}`);
+  }
+  if (failedImages > 0) {
+    pushWarning(warnings, seen, `${failedImages} image(s) failed to download and kept original URLs.`);
+  }
+
+  return {
+    complete,
+    partial,
+    abstractOnly,
+    truncated,
+    incomplete,
+    route,
+    fallbackUsed,
+    fallbackReason,
+    failedImages,
+    keptImages,
+    warnings,
+    integrity,
+  };
+}
