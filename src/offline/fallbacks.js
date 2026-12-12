@@ -19,10 +19,7 @@ const MAX_RESPONSE_BYTES = 15 * 1024 * 1024;
 const RETRYABLE_HTTP = new Set([408, 429, 502, 503, 504]);
 
 function delay(ms) {
-  return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    timer.unref?.();
-  });
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function fetchText(url, { fetchImpl = fetch, timeoutMs = 20000, maxAttempts = 2 } = {}) {
