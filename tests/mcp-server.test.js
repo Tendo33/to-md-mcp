@@ -205,3 +205,61 @@ test('falls back to offline arXiv & Europe PMC JATS converters when extensions a
   assert.match(raw.markdown, /## Section/);
   assert.match(raw.markdown, /\$x\^2\$/);
 });
+
+test('batch_save runs concurrently while preserving order and retrying transient 503', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'to-md-batch-'));
+  let htmlAttempts = 0;
+  const mockFetch = async (url) => {
+    if (url.includes('export.arxiv.org')) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => '<feed><entry><title>Retry Paper</title><summary>Abstract</summary><published>2026-01-01</published></entry></feed>',
+      };
+    }
+    if (url.includes('arxiv.org/html/2401.00001')) {
+      htmlAttempts += 1;
+      if (htmlAttempts === 1) {
+        return { ok: false, status: 503, text: async () => 'Busy' };
+      }
+      return {
+        ok: true,
+        status: 200,
+        text: async () => `<article><h1>Paper 1</h1><p>${'Long paper content. '.repeat(35)}</p></article>`,
+      };
+    }
+    if (url.includes('arxiv.org/html/2401.00002')) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => `<article><h1>Paper 2</h1><p>${'Second paper body. '.repeat(35)}</p></article>`,
+      };
+    }
+    return { ok: false, status: 404, text: async () => 'not found' };
+  };
+
+  try {
+    const config = loadConfig({ flags: { config: '/nonexistent-to-md.json' }, env: {} });
+    const mcp = createMcpServer({
+      bridgePool: createFakePool(),
+      config,
+      fetchImpl: mockFetch,
+    });
+    const res = await mcp.executeTool('batch_save', {
+      urls: ['2401.00001', 'https://zhuanlan.zhihu.com/p/999', '2401.00002'],
+      output_dir: tmp,
+      concurrency: 3,
+    });
+    assert.equal(res.total, 3);
+    assert.equal(res.succeeded, 2);
+    assert.equal(res.failedCount, 1);
+    assert.equal(htmlAttempts, 2);
+    assert.deepEqual(
+      res.saved.map((item) => item.url),
+      ['2401.00001', '2401.00002'],
+    );
+    assert.equal(res.failed[0].url, 'https://zhuanlan.zhihu.com/p/999');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});

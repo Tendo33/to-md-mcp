@@ -185,6 +185,12 @@ export const MCP_TOOLS = [
         allow_abstract: { type: 'boolean' },
         split_export: { type: 'boolean' },
         overwrite: { type: 'boolean' },
+        concurrency: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 5,
+          description: 'Max concurrent exports (1-5, default: 3; same-extension browser RPCs still serialize safely)',
+        },
       },
       required: ['urls'],
     },
@@ -541,20 +547,50 @@ export function createMcpServer({
         throw new Error('urls must be a non-empty array of URLs or academic identifiers');
       }
 
+      const requestedConc = Number.parseInt(String(args.concurrency ?? '3'), 10);
+      const concurrency = Number.isFinite(requestedConc)
+        ? Math.max(1, Math.min(5, requestedConc))
+        : 3;
+
+      const outcomes = new Array(list.length);
+      const sourceChains = new Map();
+      let cursor = 0;
+
+      const runWithSourceLock = (key, fn) => {
+        const prev = sourceChains.get(key) || Promise.resolve();
+        const next = prev.then(fn, fn);
+        sourceChains.set(key, next.catch(() => {}));
+        return next;
+      };
+
+      const workerCount = Math.min(concurrency, list.length);
+      await Promise.all(
+        Array.from({ length: workerCount }, async () => {
+          while (cursor < list.length) {
+            const idx = cursor++;
+            const rawUrl = list[idx];
+            try {
+              const target = classifyTarget(rawUrl);
+              const useLock = target.source !== 'unknown' && bridgePool.getBridge(target.source)?.isConnected();
+              const runItem = () => executeTool('save_url', { ...args, url: rawUrl });
+              const item = useLock ? await runWithSourceLock(target.source, runItem) : await runItem();
+              outcomes[idx] = { ok: true, data: { url: rawUrl, ...item } };
+            } catch (err) {
+              outcomes[idx] = { ok: false, error: { url: rawUrl, error: err?.message || String(err) } };
+            }
+          }
+        }),
+      );
+
       const saved = [];
       const failed = [];
       let totalTokens = 0;
-
-      for (const rawUrl of list) {
-        try {
-          const item = await executeTool('save_url', {
-            ...args,
-            url: rawUrl,
-          });
-          saved.push({ url: rawUrl, ...item });
-          totalTokens += item.estimatedTokens || 0;
-        } catch (err) {
-          failed.push({ url: rawUrl, error: err?.message || String(err) });
+      for (const entry of outcomes) {
+        if (entry?.ok) {
+          saved.push(entry.data);
+          totalTokens += entry.data.estimatedTokens || 0;
+        } else if (entry) {
+          failed.push(entry.error);
         }
       }
 

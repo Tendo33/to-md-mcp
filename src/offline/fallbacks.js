@@ -15,23 +15,59 @@ import {
 } from './markdown-utils.js';
 
 const USER_AGENT = 'to-md-mcp/0.1.0 (+https://github.com/Tendo33/to-md-mcp)';
+const MAX_RESPONSE_BYTES = 15 * 1024 * 1024;
+const RETRYABLE_HTTP = new Set([408, 429, 502, 503, 504]);
 
-async function fetchText(url, { fetchImpl = fetch, timeoutMs = 20000 } = {}) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  timer.unref?.();
-  try {
-    const res = await fetchImpl(url, {
-      headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xml,application/json;q=0.9,*/*;q=0.8' },
-      signal: controller.signal,
-    });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status} fetching ${url}`);
+function delay(ms) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    timer.unref?.();
+  });
+}
+
+async function fetchText(url, { fetchImpl = fetch, timeoutMs = 20000, maxAttempts = 2 } = {}) {
+  let lastError = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    timer.unref?.();
+    try {
+      const res = await fetchImpl(url, {
+        headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xml,application/json;q=0.9,*/*;q=0.8' },
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        await res.body?.cancel?.().catch(() => {});
+        const err = new Error(`HTTP ${res.status} fetching ${url}`);
+        if (RETRYABLE_HTTP.has(res.status) && attempt < maxAttempts) {
+          lastError = err;
+          await delay(300 * attempt);
+          continue;
+        }
+        throw err;
+      }
+      const declared = Number(res.headers?.get?.('content-length'));
+      if (Number.isFinite(declared) && declared > MAX_RESPONSE_BYTES) {
+        await res.body?.cancel?.().catch(() => {});
+        throw new Error(`Response from ${url} exceeds ${MAX_RESPONSE_BYTES} byte safety limit`);
+      }
+      const text = await res.text();
+      if (Buffer.byteLength(text, 'utf8') > MAX_RESPONSE_BYTES) {
+        throw new Error(`Response from ${url} exceeds ${MAX_RESPONSE_BYTES} byte safety limit`);
+      }
+      return text;
+    } catch (err) {
+      lastError = err;
+      if (attempt < maxAttempts && !/safety limit|HTTP 4\d\d/.test(String(err?.message || ''))) {
+        await delay(300 * attempt);
+        continue;
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
     }
-    return await res.text();
-  } finally {
-    clearTimeout(timer);
   }
+  throw lastError || new Error(`Failed fetching ${url}`);
 }
 
 /**

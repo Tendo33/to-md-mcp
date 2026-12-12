@@ -48,6 +48,8 @@ export function createWsBridgeServer({
   defaultSubdir = '',
   fallbackStem = 'document',
   requestTimeoutMs = 90000,
+  heartbeatIntervalMs = 30000,
+  maxPendingRequests = 64,
   logger = { info() {}, warn() {}, error() {} },
 }) {
   const resolvedVaultDir = vaultDir && typeof vaultDir === 'string' && vaultDir.trim()
@@ -57,6 +59,8 @@ export function createWsBridgeServer({
   let server = null;
   let activeSocket = null;
   let extensionInfo = null;
+  let heartbeatTimer = null;
+  let awaitingPong = false;
   let nextReqId = 1;
   const pending = new Map();
 
@@ -122,7 +126,39 @@ export function createWsBridgeServer({
     }
   }
 
+  function stopHeartbeat() {
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+    awaitingPong = false;
+  }
+
+  function startHeartbeat(socket) {
+    stopHeartbeat();
+    if (!Number.isFinite(heartbeatIntervalMs) || heartbeatIntervalMs <= 0) return;
+    heartbeatTimer = setInterval(() => {
+      if (activeSocket !== socket || socket.destroyed) {
+        stopHeartbeat();
+        return;
+      }
+      if (awaitingPong) {
+        logger.warn(`[${sourceId}] Heartbeat missed; closing stale extension socket`);
+        closeActive(1001, 'heartbeat timeout');
+        return;
+      }
+      awaitingPong = true;
+      try {
+        socket.write(encodeServerFrame(OPCODE.PING, Buffer.from('hb')));
+      } catch {
+        closeActive(1001, 'heartbeat write failed');
+      }
+    }, heartbeatIntervalMs);
+    heartbeatTimer.unref?.();
+  }
+
   function closeActive(code = 1000, reason = 'closing') {
+    stopHeartbeat();
     const sock = activeSocket;
     activeSocket = null;
     extensionInfo = null;
@@ -185,6 +221,7 @@ export function createWsBridgeServer({
       }
 
       for (const frame of frames) {
+        if (activeSocket === socket) awaitingPong = false;
         if (frame.opcode === OPCODE.CLOSE) {
           if (activeSocket === socket) closeActive(1000, 'client closed');
           else socket.destroy();
@@ -213,6 +250,7 @@ export function createWsBridgeServer({
               closeActive(1000, 'replaced by new connection');
             }
             activeSocket = socket;
+            startHeartbeat(socket);
             extensionInfo = {
               extensionVersion: msg.extensionVersion || 'unknown',
               capabilities: Array.isArray(msg.capabilities) ? msg.capabilities : [],
@@ -292,6 +330,8 @@ export function createWsBridgeServer({
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(getStatus()));
     });
+    server.requestTimeout = 15000;
+    server.headersTimeout = 10000;
     server.on('upgrade', handleUpgrade);
     await new Promise((resolve, reject) => {
       server.once('error', reject);
@@ -308,6 +348,7 @@ export function createWsBridgeServer({
     if (!server) return;
     const s = server;
     server = null;
+    if (typeof s.closeAllConnections === 'function') s.closeAllConnections();
     await new Promise((resolve) => s.close(() => resolve()));
   }
 
@@ -342,6 +383,11 @@ export function createWsBridgeServer({
       return Promise.reject(new Error(
         `${name} browser extension is not connected on 127.0.0.1:${getAddress()?.port ?? port}. `
         + `Open Chrome/Firefox, enable "Agent / MCP Bridge" in ${name} Settings, and verify the port and pairing token match.`,
+      ));
+    }
+    if (pending.size >= maxPendingRequests) {
+      return Promise.reject(new Error(
+        `${name} bridge has too many concurrent requests (${maxPendingRequests}); retry after pending exports finish.`,
       ));
     }
     const id = nextReqId++;
