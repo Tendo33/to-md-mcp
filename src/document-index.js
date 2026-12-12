@@ -471,3 +471,151 @@ export function extractSectionMarkdown(markdown, index, {
     markdown: content,
   };
 }
+
+/**
+ * Tokenize mixed English/CJK text for BM25 search:
+ * - Lowercased Latin/alphanumeric words (>= 2 chars, plus single-digit numbers)
+ * - CJK unigrams AND adjacent CJK bigrams so Chinese phrases match accurately
+ */
+function tokenizeForSearch(text) {
+  const s = String(text ?? '').toLowerCase();
+  const tokens = [];
+  const wordRe = /[a-z0-9]+(?:[-_][a-z0-9]+)*/g;
+  let wm;
+  while ((wm = wordRe.exec(s)) !== null) {
+    if (wm[0].length >= 2 || /^\d$/.test(wm[0])) tokens.push(wm[0]);
+  }
+  const cjkRe = /[\u4e00-\u9fff]+/g;
+  let cm;
+  while ((cm = cjkRe.exec(s)) !== null) {
+    const run = cm[0];
+    for (let i = 0; i < run.length; i += 1) {
+      tokens.push(run[i]);
+      if (i + 1 < run.length) tokens.push(run.slice(i, i + 2));
+    }
+  }
+  return tokens;
+}
+
+/**
+ * BM25-ranked in-document search across section-tagged paragraph/code/table blocks.
+ * Returns top matching blocks with exact `sectionId` and `cursor` offset for instant
+ * follow-up reading via `read_section`.
+ */
+export function searchDocumentChunks(markdown, index, {
+  query = '',
+  maxResults = 8,
+  maxSnippetChars = 420,
+} = {}) {
+  const qRaw = String(query ?? '').trim();
+  const qTerms = Array.from(new Set(tokenizeForSearch(qRaw)));
+  if (!qRaw || qTerms.length === 0) return [];
+
+  const sections = index?.sections || [];
+  if (sections.length === 0) return [];
+
+  const lines = String(markdown ?? '').split(/\r?\n/);
+  const blocks = [];
+
+  for (const sec of sections) {
+    const secLines = lines.slice(sec.startLine, sec.endLine + 1);
+    const fullSecText = secLines.join('\n').trim();
+    // Split section into paragraph/fenced blocks while tracking exact line & char offsets
+    let blockStart = 0;
+    let inFence = false;
+    let fenceChar = '';
+    const flushBlock = (endIdx) => {
+      if (endIdx < blockStart) return;
+      const chunkText = secLines.slice(blockStart, endIdx + 1).join('\n').trim();
+      if (!chunkText) return;
+      const cursorPos = Math.max(0, fullSecText.indexOf(chunkText));
+      const tokens = tokenizeForSearch(chunkText);
+      if (tokens.length === 0) return;
+      const tf = new Map();
+      for (const tok of tokens) tf.set(tok, (tf.get(tok) || 0) + 1);
+      blocks.push({
+        sectionId: sec.id,
+        sectionTitle: sec.title,
+        startLine: sec.startLine + blockStart,
+        endLine: sec.startLine + endIdx,
+        cursor: cursorPos,
+        text: chunkText,
+        len: tokens.length,
+        tf,
+      });
+    };
+
+    for (let i = 0; i < secLines.length; i += 1) {
+      const line = secLines[i];
+      const fm = line.match(/^\s*(`{3,}|~{3,})/);
+      if (fm) {
+        if (!inFence) {
+          inFence = true;
+          fenceChar = fm[1][0];
+        } else if (fm[1][0] === fenceChar) {
+          inFence = false;
+        }
+        continue;
+      }
+      if (!inFence && line.trim() === '') {
+        flushBlock(i - 1);
+        blockStart = i + 1;
+      }
+    }
+    flushBlock(secLines.length - 1);
+  }
+
+  if (blocks.length === 0) return [];
+
+  const N = blocks.length;
+  const avgLen = blocks.reduce((sum, b) => sum + b.len, 0) / N;
+  const df = new Map();
+  for (const term of qTerms) {
+    let count = 0;
+    for (const b of blocks) if (b.tf.has(term)) count += 1;
+    df.set(term, count);
+  }
+
+  const k1 = 1.2;
+  const bParam = 0.75;
+  const qLower = qRaw.toLowerCase();
+  const scored = [];
+
+  for (const blk of blocks) {
+    let score = 0;
+    const matchedTerms = [];
+    for (const term of qTerms) {
+      const freq = blk.tf.get(term) || 0;
+      if (freq === 0) continue;
+      matchedTerms.push(term);
+      const docFreq = df.get(term) || 0;
+      const idf = Math.log(1 + (N - docFreq + 0.5) / (docFreq + 0.5));
+      const num = freq * (k1 + 1);
+      const den = freq + k1 * (1 - bParam + bParam * (blk.len / Math.max(1, avgLen)));
+      score += idf * (num / den);
+    }
+    if (score <= 0) continue;
+    // Exact phrase boost
+    if (blk.text.toLowerCase().includes(qLower)) score *= 1.35;
+    // Heading relevance bonus
+    if (blk.sectionTitle.toLowerCase().includes(qLower)) score += 0.5;
+
+    const snippet = blk.text.length > maxSnippetChars
+      ? `${blk.text.slice(0, maxSnippetChars).trimEnd()}…`
+      : blk.text;
+    scored.push({
+      score: Math.round(score * 1000) / 1000,
+      sectionId: blk.sectionId,
+      sectionTitle: blk.sectionTitle,
+      startLine: blk.startLine,
+      endLine: blk.endLine,
+      cursor: blk.cursor,
+      matchedTerms,
+      snippet,
+    });
+  }
+
+  scored.sort((a, b) => b.score - a.score || a.startLine - b.startLine);
+  const limit = Math.max(1, Math.min(25, Number(maxResults) || 8));
+  return scored.slice(0, limit).map((item, i) => ({ rank: i + 1, ...item }));
+}

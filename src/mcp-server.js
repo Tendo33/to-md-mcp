@@ -8,7 +8,7 @@ import readline from 'node:readline';
 import { SOURCES, expandHome } from './config.js';
 import { classifyTarget } from './router.js';
 import { buildQualityReport, scoreQualityReport } from './quality.js';
-import { extractSectionMarkdown } from './document-index.js';
+import { extractSectionMarkdown, searchDocumentChunks } from './document-index.js';
 import { createSnapshotCache } from './storage/snapshot-cache.js';
 import {
   estimateMarkdownStats,
@@ -198,6 +198,42 @@ export const MCP_TOOLS = [
         source: { type: 'string', enum: ['zhihu', 'arxiv', 'journal'] },
         table_id: { type: 'string', description: 'Table ID such as "tbl-1"' },
         table_index: { type: 'integer', description: '1-based table index' },
+        allow_abstract: { type: 'boolean' },
+        cache_policy: { type: 'string', enum: ['prefer_cache', 'refresh', 'cache_only'] },
+      },
+    },
+  },
+  {
+    name: 'search_document',
+    description:
+      'Run BM25 full-text search (supporting both English terms and Chinese CJK phrases) inside a cached or fetched document, returning ranked snippets with exact sectionId and cursor offset for targeted follow-up via read_section.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        doc_id: { type: 'string', description: 'Cached snapshot ID from inspect_document/read_url' },
+        url: { type: 'string', description: 'URL or academic identifier (auto-fetches/caches if doc_id is omitted)' },
+        source: { type: 'string', enum: ['zhihu', 'arxiv', 'journal'] },
+        query: { type: 'string', description: 'Search query (keywords, method name, metric, or Chinese phrase)' },
+        max_results: { type: 'integer', description: 'Maximum matching blocks to return (default: 8, max: 25)' },
+        allow_abstract: { type: 'boolean' },
+        cache_policy: { type: 'string', enum: ['prefer_cache', 'refresh', 'cache_only'] },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    name: 'get_equation',
+    description:
+      'Extract display LaTeX equation(s) (with section ID and line range) from a cached or fetched document. Omit equation_id/equation_index to list or filter all equations.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        doc_id: { type: 'string' },
+        url: { type: 'string' },
+        source: { type: 'string', enum: ['zhihu', 'arxiv', 'journal'] },
+        equation_id: { type: 'string', description: 'Equation ID such as "eq-1"' },
+        equation_index: { type: 'integer', description: '1-based equation index' },
+        query: { type: 'string', description: 'Optional substring filter inside LaTeX formula' },
         allow_abstract: { type: 'boolean' },
         cache_policy: { type: 'string', enum: ['prefer_cache', 'refresh', 'cache_only'] },
       },
@@ -831,6 +867,57 @@ export function createMcpServer({
       };
     }
 
+    if (name === 'search_document') {
+      const q = String(args.query || '').trim();
+      if (!q) throw new Error('query is required for search_document.');
+      const { entry, cached } = await resolveDocumentEntry(args, { defaultPolicy: 'prefer_cache' });
+      const hits = searchDocumentChunks(entry.markdown, entry.index, {
+        query: q,
+        maxResults: args.max_results ?? 8,
+      });
+      return {
+        docId: entry.snapshotId,
+        snapshotId: entry.snapshotId,
+        documentId: entry.documentId,
+        title: entry.title,
+        cached,
+        query: q,
+        hitCount: hits.length,
+        hits,
+      };
+    }
+
+    if (name === 'get_equation') {
+      const { entry, cached } = await resolveDocumentEntry(args, { defaultPolicy: 'prefer_cache' });
+      const equations = entry.index.equations || [];
+      if (args.equation_id || args.equation_index != null) {
+        const wantedId = args.equation_id ? String(args.equation_id).trim().toLowerCase() : null;
+        const wantedIdx = args.equation_index != null ? Number(args.equation_index) : null;
+        const match = equations.find((e) => (wantedId && e.id.toLowerCase() === wantedId) || (wantedIdx && e.index === wantedIdx));
+        if (!match) {
+          throw new Error(`Equation not found in ${entry.snapshotId}. Total equations: ${equations.length}`);
+        }
+        return {
+          docId: entry.snapshotId,
+          snapshotId: entry.snapshotId,
+          title: entry.title,
+          cached,
+          equation: match,
+        };
+      }
+      const q = args.query ? String(args.query).trim().toLowerCase() : '';
+      const filtered = q ? equations.filter((e) => e.tex.toLowerCase().includes(q)) : equations;
+      return {
+        docId: entry.snapshotId,
+        snapshotId: entry.snapshotId,
+        title: entry.title,
+        cached,
+        equationCount: equations.length,
+        matchedCount: filtered.length,
+        equations: filtered,
+      };
+    }
+
     if (name === 'list_references') {
       const { entry, cached } = await resolveDocumentEntry(args, { defaultPolicy: 'prefer_cache' });
       const allRefs = entry.index.references || [];
@@ -903,8 +990,10 @@ export function createMcpServer({
       const stats = estimateMarkdownStats(converted.content);
       return {
         mode: 'offline',
-        docId: cachedEntry.docId,
-        resourceUri: `tomd://doc/${cachedEntry.docId}`,
+        docId: cachedEntry.snapshotId,
+        snapshotId: cachedEntry.snapshotId,
+        documentId: cachedEntry.documentId,
+        resourceUri: `tomd://doc/${cachedEntry.snapshotId}`,
         title: converted.title,
         filename: converted.filename,
         estimatedTokens: stats.estimatedTokens,
@@ -1080,8 +1169,10 @@ export function createMcpServer({
       return {
         source: chosenSource,
         mode: 'extension',
-        docId: cachedEntry?.docId || null,
-        resourceUri: cachedEntry ? `tomd://doc/${cachedEntry.docId}` : null,
+        docId: cachedEntry?.snapshotId || null,
+        snapshotId: cachedEntry?.snapshotId || null,
+        documentId: cachedEntry?.documentId || null,
+        resourceUri: cachedEntry ? `tomd://doc/${cachedEntry.snapshotId}` : null,
         title: result.title || '',
         filename: result.filename || '',
         estimatedTokens: stats.estimatedTokens,

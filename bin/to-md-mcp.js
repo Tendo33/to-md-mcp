@@ -75,6 +75,7 @@ async function main() {
     ipcFile: config.ipcFile,
     logger,
     allowProxy: true,
+    autoPromote: true,
   });
 
   const mcp = createMcpServer({ bridgePool, config });

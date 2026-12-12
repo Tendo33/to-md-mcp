@@ -372,6 +372,51 @@ test('closes Codex P0/P1 invariants: variant cache isolation, immutable snapshot
     const afterStop = await proxy2.getStatusAsync();
     assert.equal(afterStop.listeningCount, 0);
     assert.equal(afterStop.sharedDaemon.unreachable, true);
+
+    // 8. Broker auto-promotion: surviving client with autoPromote=true takes over cleanly after owner exits
+    const ipcFile2 = path.join(tmp, 'daemon-failover.json');
+    const ipcCfg2 = loadConfig({
+      flags: { config: path.join(tmp, 'none.json'), 'zhihu-port': '0', 'arxiv-port': '0', 'journal-port': '0', 'ipc-file': ipcFile2 },
+      env: {},
+    });
+    const primary = await acquireSharedBridgePool({ config: ipcCfg2, ipcFile: ipcFile2, allowProxy: true, autoPromote: true });
+    const standby = await acquireSharedBridgePool({ config: ipcCfg2, ipcFile: ipcFile2, allowProxy: true, autoPromote: true });
+    assert.equal(standby.isProxy, true);
+    await primary.stopAll();
+    const promotedStatus = await standby.getStatusAsync();
+    assert.equal(standby.isProxy, false);
+    assert.equal(promotedStatus.sharedDaemon.mode, 'owner');
+    assert.equal(promotedStatus.sharedDaemon.promoted, true);
+    assert.equal(promotedStatus.listeningCount, 3);
+    await standby.stopAll();
+
+    // 9. BM25 search_document (English + Chinese) and get_equation
+    const bilingualDoc = `# 深度架构指南\n\n## 背景\n\n本文讨论多客户端共享守护进程与渐进式阅读。\n\n## Scaling Law\n\nWe use learning rate 3e-4 with cosine decay.\n\n$$\n\\mathcal{L}(\\theta) = \\mathbb{E}[\\ell(f_\\theta(x), y)]\n$$\n`;
+    const conv = await mcp.executeTool('convert_offline', {
+      format: 'html',
+      content: '<article><h1>placeholder</h1></article>',
+    });
+    assert.ok(conv.docId);
+    const { searchDocumentChunks } = await import('../src/document-index.js');
+    const biIdx = indexMarkdownDocument(bilingualDoc);
+    const enHits = searchDocumentChunks(bilingualDoc, biIdx, { query: 'cosine learning rate' });
+    assert.equal(enHits.length, 1);
+    assert.equal(enHits[0].sectionTitle, 'Scaling Law');
+    const cnHits = searchDocumentChunks(bilingualDoc, biIdx, { query: '守护进程' });
+    assert.equal(cnHits.length, 1);
+    assert.equal(cnHits[0].sectionTitle, '背景');
+
+    // Also test search_document & get_equation via MCP server on cached snapshot
+    const eqRes = await mcp.executeTool('convert_offline', {
+      format: 'html',
+      content: '<article><h1>Math Note</h1><h2>Formula</h2><p>Energy mass equivalence:</p><math display="block"><annotation encoding="application/x-tex">E = mc^2</annotation></math></article>',
+    });
+    const eqList = await mcp.executeTool('get_equation', { doc_id: eqRes.snapshotId, query: 'mc^2' });
+    assert.equal(eqList.matchedCount, 1);
+    assert.equal(eqList.equations[0].tex, 'E = mc^2');
+    const searchRes = await mcp.executeTool('search_document', { doc_id: eqRes.snapshotId, query: 'equivalence' });
+    assert.equal(searchRes.hitCount, 1);
+    assert.equal(searchRes.hits[0].sectionTitle, 'Formula');
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }

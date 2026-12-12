@@ -355,22 +355,81 @@ export function createProxyBridgePool({
   initialStatus = null,
   config,
   ipcFile = DEFAULT_IPC_FILE,
+  autoPromote = false,
   logger = { info() {}, warn() {}, error() {} },
 }) {
   let currentInfo = info;
   let cachedStatus = initialStatus;
+  let promotedPool = null;
+  let promotingPromise = null;
+
+  async function tryPromoteToOwner() {
+    if (!autoPromote) return false;
+    if (promotedPool) return true;
+    if (promotingPromise) return promotingPromise;
+    promotingPromise = withElectionLock(ipcFile, async () => {
+      // Another sibling might have won promotion while we waited on the lock
+      const live = await probeLiveIpcDaemon({ config, ipcFile });
+      if (live) {
+        currentInfo = live.info;
+        cachedStatus = live.status;
+        return false;
+      }
+      const pool = createBridgePool({ config, logger });
+      const bound = await pool.startAll();
+      const listeningCount = SOURCES.filter((id) => bound[id]?.ok).length;
+      if (listeningCount === 0) {
+        await pool.stopAll();
+        return false;
+      }
+      const ipcHost = await startIpcHost({ bridgePool: pool, config, ipcFile, logger });
+      const origStop = pool.stopAll.bind(pool);
+      const origStatus = pool.getStatus.bind(pool);
+      promotedPool = {
+        ...pool,
+        ipcHost,
+        getStatus() {
+          return {
+            ...origStatus(),
+            sharedDaemon: { mode: 'owner', promoted: true, ownerPid: process.pid, ipcPort: ipcHost.port },
+          };
+        },
+        async stopAll() {
+          await ipcHost.stop();
+          await origStop();
+        },
+      };
+      currentInfo = { pid: process.pid, host: ipcHost.host, port: ipcHost.port, ipcToken: ipcHost.ipcToken };
+      cachedStatus = promotedPool.getStatus();
+      logger.info(`Promoted to shared to-md-mcp owner daemon (pid ${process.pid}) after previous owner exited`);
+      return true;
+    }).finally(() => {
+      promotingPromise = null;
+    });
+    return promotingPromise;
+  }
 
   async function ensureOwnerAlive() {
+    if (promotedPool) return true;
     const live = await probeLiveIpcDaemon({ config, ipcFile });
     if (live) {
       currentInfo = live.info;
       cachedStatus = live.status;
       return true;
     }
-    return false;
+    return tryPromoteToOwner();
   }
 
   async function requestWithRediscovery(reqSpec) {
+    if (promotedPool) {
+      if (reqSpec.path === '/status') return promotedPool.getStatus();
+      if (reqSpec.path === '/active-tab') return { active: await promotedPool.findActiveTabSource() };
+      if (reqSpec.path === '/rpc') {
+        const b = reqSpec.body;
+        const result = await promotedPool.ipcHost.executeCoalescedRpc(b.source, b.method, b.params, b.timeoutMs);
+        return { ok: true, result };
+      }
+    }
     try {
       return await httpJsonRequest({
         host: currentInfo.host || '127.0.0.1',
@@ -386,6 +445,7 @@ export function createProxyBridgePool({
         cachedStatus = emptyDisconnectedStatus(config, currentInfo.pid, currentInfo.port, firstErr?.message);
         throw firstErr;
       }
+      if (promotedPool) return requestWithRediscovery(reqSpec);
       return httpJsonRequest({
         host: currentInfo.host || '127.0.0.1',
         port: currentInfo.port,
@@ -440,16 +500,22 @@ export function createProxyBridgePool({
   }
 
   return {
-    isProxy: true,
+    get isProxy() {
+      return !promotedPool;
+    },
     get ownerPid() {
       return currentInfo.pid;
     },
     async startAll() {
       await refreshStatus();
-      return Object.fromEntries(SOURCES.map((id) => [id, { ok: true, proxied: true, ownerPid: currentInfo.pid }]));
+      return Object.fromEntries(SOURCES.map((id) => [id, { ok: true, proxied: !promotedPool, ownerPid: currentInfo.pid }]));
     },
     async stopAll() {
-      // Proxy does not shut down the shared owner daemon
+      if (promotedPool) {
+        const p = promotedPool;
+        promotedPool = null;
+        await p.stopAll();
+      }
     },
     getBridge(sourceId) {
       return proxyBridges.get(sourceId) || null;
@@ -491,6 +557,7 @@ export async function acquireSharedBridgePool({
   ipcFile = DEFAULT_IPC_FILE,
   logger = { info() {}, warn() {}, error() {} },
   allowProxy = true,
+  autoPromote = false,
 }) {
   return withElectionLock(ipcFile, async () => {
     if (allowProxy) {
@@ -502,6 +569,7 @@ export async function acquireSharedBridgePool({
           initialStatus: live.status,
           config,
           ipcFile,
+          autoPromote,
           logger,
         });
       }
@@ -522,6 +590,7 @@ export async function acquireSharedBridgePool({
             initialStatus: liveAfterRace.status,
             config,
             ipcFile,
+            autoPromote,
             logger,
           });
         }

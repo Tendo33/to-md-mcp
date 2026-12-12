@@ -51,6 +51,8 @@ test('JSON-RPC lifecycle: initialize, tools/list, notifications, unknown method'
     'inspect_document',
     'read_section',
     'get_table',
+    'search_document',
+    'get_equation',
     'list_references',
     'save_active_tab',
     'batch_save',
