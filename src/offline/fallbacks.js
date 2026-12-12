@@ -44,21 +44,26 @@ async function fetchText(url, { fetchImpl = fetch, timeoutMs = 20000, maxAttempt
           await delay(300 * attempt);
           continue;
         }
+        err.nonRetryable = true;
         throw err;
       }
       const declared = Number(res.headers?.get?.('content-length'));
       if (Number.isFinite(declared) && declared > MAX_RESPONSE_BYTES) {
         await res.body?.cancel?.().catch(() => {});
-        throw new Error(`Response from ${url} exceeds ${MAX_RESPONSE_BYTES} byte safety limit`);
+        const err = new Error(`Response from ${url} exceeds ${MAX_RESPONSE_BYTES} byte safety limit`);
+        err.nonRetryable = true;
+        throw err;
       }
       const text = await res.text();
       if (Buffer.byteLength(text, 'utf8') > MAX_RESPONSE_BYTES) {
-        throw new Error(`Response from ${url} exceeds ${MAX_RESPONSE_BYTES} byte safety limit`);
+        const err = new Error(`Response from ${url} exceeds ${MAX_RESPONSE_BYTES} byte safety limit`);
+        err.nonRetryable = true;
+        throw err;
       }
       return text;
     } catch (err) {
       lastError = err;
-      if (attempt < maxAttempts && !/safety limit|HTTP 4\d\d/.test(String(err?.message || ''))) {
+      if (attempt < maxAttempts && !err?.nonRetryable) {
         await delay(300 * attempt);
         continue;
       }
