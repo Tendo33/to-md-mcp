@@ -132,7 +132,7 @@ Learning rate is 3e-4.
     };
 
     const config = loadConfig({
-      flags: { config: path.join(tmp, 'none.json'), 'cache-dir': path.join(tmp, 'cache') },
+      flags: { config: path.join(tmp, 'none.json'), 'cache-dir': path.join(tmp, 'cache'), 'offline-fallback': 'false' },
       env: {},
     });
     const cache = createSnapshotCache({ cacheDir: config.cacheDir, persist: true });
@@ -148,7 +148,9 @@ Learning rate is 3e-4.
     assert.equal(inspected.tables.length, 1);
     assert.equal(inspected.equations.length, 1);
     assert.equal(inspected.stats.referenceCount, 2);
-    assert.ok(inspected.docId.startsWith('doc_'));
+    assert.ok(inspected.snapshotId.startsWith('snap_'));
+    assert.equal(inspected.docId, inspected.snapshotId);
+    assert.ok(inspected.documentId.startsWith('doc_'));
 
     // 2. read_section hits cache (zero extra extension RPC) and includes nested subsection
     const sec = await mcp.executeTool('read_section', {
@@ -260,6 +262,117 @@ test('shared daemon IPC proxy prevents port collisions between sibling clients',
     await sibling.stopAll();
   } finally {
     await owner.stopAll();
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('closes Codex P0/P1 invariants: variant cache isolation, immutable snapshots, quality-driven cascade, bodyless JATS, DOI query/CN refs, resumable cursor, and proxy stale-status clear', async () => {
+  const { classifyTarget } = await import('../src/router.js');
+  const { indexMarkdownDocument, extractSectionMarkdown } = await import('../src/document-index.js');
+  const { convertOfflineContent } = await import('../src/offline/fallbacks.js');
+
+  // 1. DOI URL strips query & fragment cleanly
+  assert.equal(classifyTarget('https://doi.org/10.1000/abc?utm_source=x#fig').id, '10.1000/abc');
+
+  // 2. Chinese "## 参考文献" heading + balanced-paren DOI in reference
+  const cnIdx = indexMarkdownDocument('# 论文\n\n## 参考文献\n\n1. 张三. 测试文献. 10.1000/x(1).\n');
+  assert.equal(cnIdx.references.length, 1);
+  assert.equal(cnIdx.references[0].doi, '10.1000/x(1)');
+
+  // 3. Bodyless JATS reports abstractOnly / incomplete
+  const bodyless = convertOfflineContent({
+    format: 'jats_xml',
+    content: '<article><front><article-meta><title-group><article-title>Only Abs</article-title></title-group><abstract><p>Short.</p></abstract></article-meta></front><back><ref-list><ref><mixed-citation>Ref 1. 10.1000/x(1)</mixed-citation></ref></ref-list></back></article>',
+  });
+  const bodylessQ = buildQualityReport(bodyless, { source: 'journal', mode: 'offline' });
+  assert.equal(bodylessQ.complete, false);
+  assert.equal(bodylessQ.abstractOnly, true);
+
+  // 4. Resumable cursor across a long section
+  const longSectionMd = `# Doc\n\n## Long\n\n${Array.from({ length: 12 }, (_, i) => `Paragraph ${i + 1}: ${'word '.repeat(25)}`).join('\n\n')}\n\n## Next\n\nDone.`;
+  const longIdx = indexMarkdownDocument(longSectionMd);
+  const chunk1 = extractSectionMarkdown(longSectionMd, longIdx, { heading: 'Long', maxTokens: 80, cursor: 0 });
+  assert.equal(chunk1.hasMore, true);
+  assert.ok(chunk1.nextCursor > 0);
+  const chunk2 = extractSectionMarkdown(longSectionMd, longIdx, { heading: 'Long', maxTokens: 800, cursor: chunk1.nextCursor });
+  assert.equal(chunk2.hasMore, false);
+  assert.match(chunk2.markdown, /Paragraph 12/);
+
+  // 5. Variant cache isolation (allow_abstract:true must NOT satisfy allow_abstract:false) + immutable snapshotId
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'to-md-inv-'));
+  try {
+    let calls = 0;
+    const pool = {
+      getBridge: () => ({
+        isConnected: () => true,
+        call: async (_m, params) => {
+          calls += 1;
+          if (params.allowAbstract) {
+            return { title: 'Paper', content: '# Paper\n\n## Abstract\n\nOnly abstract', abstractOnly: true };
+          }
+          return { title: 'Paper', content: '# Paper\n\n## Full Body\n\nComplete text here.', abstractOnly: false };
+        },
+      }),
+      getStatus: () => ({}),
+      findActiveTabSource: async () => null,
+    };
+    const config = loadConfig({
+      flags: { config: path.join(tmp, 'none.json'), 'cache-dir': path.join(tmp, 'cache'), 'offline-fallback': 'false' },
+      env: {},
+    });
+    const mcp = createMcpServer({ bridgePool: pool, config });
+
+    const r1 = await mcp.executeTool('inspect_document', { url: '10.1038/s41586-023-06647-8', allow_abstract: true });
+    assert.equal(r1.quality.abstractOnly, true);
+    const r2 = await mcp.executeTool('inspect_document', { url: '10.1038/s41586-023-06647-8', allow_abstract: false });
+    assert.equal(calls, 2);
+    assert.equal(r2.quality.abstractOnly, false);
+    assert.notEqual(r1.snapshotId, r2.snapshotId);
+
+    // 6. Quality-driven cascade: extension returns arxiv-abstract (non-throwing), offline HTML wins!
+    const arxivPool = {
+      getBridge: () => ({
+        isConnected: () => true,
+        call: async () => ({
+          title: 'Low Quality',
+          source: 'arxiv-abstract',
+          partial: { reason: 'no_html', message: 'no html' },
+          content: '# Low Quality\n\n## Abstract\n\nShort.',
+        }),
+      }),
+      getStatus: () => ({}),
+      findActiveTabSource: async () => null,
+    };
+    const fullHtml = `<article><h1>Full Offline Paper</h1><h2>Introduction</h2><p>${'Full scientific body text. '.repeat(30)}</p></article>`;
+    const fakeFetch = async (url) => {
+      if (url.includes('/html/')) return { ok: true, status: 200, headers: new Map(), text: async () => fullHtml };
+      return { ok: false, status: 404, headers: new Map(), body: null, text: async () => '' };
+    };
+    const cfgOnline = loadConfig({
+      flags: { config: path.join(tmp, 'none.json'), 'cache-dir': path.join(tmp, 'cache2') },
+      env: {},
+    });
+    const mcp2 = createMcpServer({ bridgePool: arxivPool, config: cfgOnline, fetchImpl: fakeFetch });
+    const upgraded = await mcp2.executeTool('read_url', { url: '2401.55555' });
+    assert.equal(upgraded.mode, 'offline');
+    assert.equal(upgraded.quality.complete, true);
+    assert.equal(upgraded.quality.attempts.length, 2);
+    assert.match(upgraded.markdown, /Full Offline Paper/);
+
+    // 7. Proxy clears stale status when owner daemon exits
+    const ipcFile = path.join(tmp, 'daemon.json');
+    const ipcCfg = loadConfig({
+      flags: { config: path.join(tmp, 'none.json'), 'zhihu-port': '0', 'arxiv-port': '0', 'journal-port': '0', 'ipc-file': ipcFile },
+      env: {},
+    });
+    const owner2 = await acquireSharedBridgePool({ config: ipcCfg, ipcFile, allowProxy: true });
+    const proxy2 = await acquireSharedBridgePool({ config: ipcCfg, ipcFile, allowProxy: true });
+    assert.equal(proxy2.isProxy, true);
+    await owner2.stopAll();
+    const afterStop = await proxy2.getStatusAsync();
+    assert.equal(afterStop.listeningCount, 0);
+    assert.equal(afterStop.sharedDaemon.unreachable, true);
+  } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }
 });

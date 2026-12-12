@@ -24,17 +24,20 @@ export function buildQualityReport(result = {}, ctx = {}) {
 
   const abstractOnly = Boolean(
     res.abstractOnly
+    || res.hasBody === false
     || res.source === 'arxiv-abstract'
     || res.sourceRoute === 'offline:arxiv_abstract'
     || res.sourceRoute === 'offline:europe_pmc_abstract'
     || partialObj?.reason === 'no_html'
+    || partialObj?.reason === 'no_body'
     || partialObj?.reason === 'abstract_only',
   );
 
   const incomplete = Boolean(
     res.incomplete
     || integrity?.incomplete
-    || integrity?.isIncomplete,
+    || integrity?.isIncomplete
+    || integrity?.complete === false,
   );
 
   const truncated = Boolean(res.truncated);
@@ -89,6 +92,12 @@ export function buildQualityReport(result = {}, ctx = {}) {
     pushWarning(warnings, seen, `${failedImages} image(s) failed to download and kept original URLs.`);
   }
 
+  const attempts = Array.isArray(ctx.attempts)
+    ? ctx.attempts
+    : Array.isArray(res.attempts)
+      ? res.attempts
+      : undefined;
+
   return {
     complete,
     partial,
@@ -102,5 +111,20 @@ export function buildQualityReport(result = {}, ctx = {}) {
     keptImages,
     warnings,
     integrity,
+    ...(attempts ? { attempts } : {}),
   };
+}
+
+/**
+ * Numeric quality rank for comparing acquisition candidates (higher is better).
+ */
+export function scoreQualityReport(report) {
+  if (!report) return 0;
+  let score = 100;
+  if (report.abstractOnly) score -= 60;
+  if (report.incomplete) score -= 25;
+  if (report.truncated) score -= 20;
+  if (report.partial && !report.abstractOnly && !report.incomplete && !report.truncated) score -= 15;
+  score -= Math.min(10, report.failedImages || 0);
+  return Math.max(0, score);
 }

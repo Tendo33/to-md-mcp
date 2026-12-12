@@ -3,10 +3,11 @@
  * Implements JSON-RPC 2.0 over stdio (MCP spec 2024-11-05) with 6 domain-routed tools.
  */
 
+import crypto from 'node:crypto';
 import readline from 'node:readline';
 import { SOURCES, expandHome } from './config.js';
 import { classifyTarget } from './router.js';
-import { buildQualityReport } from './quality.js';
+import { buildQualityReport, scoreQualityReport } from './quality.js';
 import { extractSectionMarkdown } from './document-index.js';
 import { createSnapshotCache } from './storage/snapshot-cache.js';
 import {
@@ -179,6 +180,7 @@ export const MCP_TOOLS = [
         heading: { type: 'string', description: 'Case-insensitive section heading substring (e.g. "Methods", "Experiments")' },
         include_subsections: { type: 'boolean', description: 'Include nested child subsections (default: true)' },
         max_tokens: { type: 'integer', description: 'Optional soft token budget to cap returned section text' },
+        cursor: { type: 'integer', description: 'Optional character offset returned as nextCursor from a previous truncated read_section call to continue reading without missing content' },
         allow_abstract: { type: 'boolean' },
         cache_policy: { type: 'string', enum: ['prefer_cache', 'refresh', 'cache_only'] },
       },
@@ -476,6 +478,8 @@ export function createMcpServer({
     const source = target.source;
     const bridge = bridgePool.getBridge(source);
     const bridgeOptions = extractBridgeOptions(source, args);
+    const attempts = [];
+    const candidates = [];
 
     const canUseExtension = Boolean(
       bridge
@@ -483,57 +487,122 @@ export function createMcpServer({
       && (typeof bridge.checkConnected === 'function' ? await bridge.checkConnected() : bridge.isConnected()),
     );
 
+    let extErr = null;
     if (canUseExtension) {
+      const t0 = Date.now();
       try {
+        let res;
         if (source === 'arxiv') {
-          const res = await bridge.call('export_paper', {
+          res = await bridge.call('export_paper', {
             paper: target.id || target.normalized,
             options: bridgeOptions,
           });
-          return { ...res, mode: 'extension' };
-        }
-        if (source === 'journal') {
-          const res = await bridge.call('export_url', {
+        } else if (source === 'journal') {
+          res = await bridge.call('export_url', {
             url: target.normalized,
             downloadImages,
             allowAbstract: Boolean(args.allow_abstract),
             options: bridgeOptions,
           });
-          return { ...res, mode: 'extension' };
+        } else {
+          res = await bridge.call('export_url', {
+            url: target.normalized,
+            downloadImages,
+            options: bridgeOptions,
+          });
         }
-        const res = await bridge.call('export_url', {
-          url: target.normalized,
-          downloadImages,
-          options: bridgeOptions,
+        const extResult = { ...res, mode: 'extension' };
+        const q = buildQualityReport(extResult, { source, mode: 'extension' });
+        attempts.push({
+          provider: `${source}:extension`,
+          mode: 'extension',
+          ok: true,
+          complete: q.complete,
+          abstractOnly: q.abstractOnly,
+          durationMs: Date.now() - t0,
         });
-        return { ...res, mode: 'extension' };
-      } catch (extErr) {
-        if (config.offlineFallback && (source === 'arxiv' || source === 'journal')) {
-          try {
-            const offlineRes = await runOfflineFallback(target, args, {
-              fallbackUsed: true,
-              fallbackReason: extErr?.message || 'Extension export failed',
-            });
-            if (offlineRes) return offlineRes;
-          } catch {
-            // Re-throw original extension error if offline cascade also fails
-          }
+        candidates.push({ result: extResult, quality: q, score: scoreQualityReport(q) });
+
+        // Fast path: extension delivered complete full text
+        if (q.complete) {
+          return { ...extResult, attempts };
         }
-        throw extErr;
+      } catch (err) {
+        extErr = err;
+        attempts.push({
+          provider: `${source}:extension`,
+          mode: 'extension',
+          ok: false,
+          complete: false,
+          abstractOnly: false,
+          durationMs: Date.now() - t0,
+          error: err?.message || String(err),
+        });
       }
     }
 
-    // Extension offline or unsupported preprint -> check offline fallback
+    // Quality-driven cascade: try offline candidate if extension was offline, failed, unsupported,
+    // OR returned a degraded/abstract-only result (e.g. arxiv-abstract).
+    let offlineErr = null;
     if (config.offlineFallback && (source === 'arxiv' || source === 'journal')) {
-      const fallbackReason = target.extensionSupported === false
-        ? `${target.kind} is not yet supported by journal-md extension; resolved via offline Europe PMC`
-        : null;
-      const offlineRes = await runOfflineFallback(target, args, {
-        fallbackUsed: Boolean(fallbackReason),
-        fallbackReason,
-      });
-      if (offlineRes) return offlineRes;
+      const t1 = Date.now();
+      const fallbackReason = extErr
+        ? extErr.message || 'Extension export failed'
+        : target.extensionSupported === false
+          ? `${target.kind} is not yet supported by journal-md extension; resolved via offline Europe PMC`
+          : candidates.length > 0
+            ? `Extension returned degraded result (${candidates[0].quality.route}); checked offline full-text mirrors`
+            : null;
+      try {
+        const offlineRes = await runOfflineFallback(target, args, {
+          fallbackUsed: Boolean(fallbackReason),
+          fallbackReason,
+        });
+        if (offlineRes) {
+          const q = buildQualityReport(offlineRes, {
+            source,
+            mode: 'offline',
+            fallbackUsed: Boolean(fallbackReason),
+            fallbackReason,
+          });
+          attempts.push({
+            provider: `${source}:offline`,
+            mode: 'offline',
+            ok: true,
+            complete: q.complete,
+            abstractOnly: q.abstractOnly,
+            durationMs: Date.now() - t1,
+          });
+          candidates.push({ result: offlineRes, quality: q, score: scoreQualityReport(q) });
+        }
+      } catch (err) {
+        offlineErr = err;
+        attempts.push({
+          provider: `${source}:offline`,
+          mode: 'offline',
+          ok: false,
+          complete: false,
+          abstractOnly: false,
+          durationMs: Date.now() - t1,
+          error: err?.message || String(err),
+        });
+      }
     }
+
+    if (candidates.length > 0) {
+      candidates.sort((a, b) => b.score - a.score);
+      const best = candidates[0];
+      return { ...best.result, attempts };
+    }
+
+    if (extErr && offlineErr) {
+      throw new Error(
+        `Both extension and offline acquisition failed for "${target.raw}". `
+        + `Extension: ${extErr.message}. Offline: ${offlineErr.message}`,
+      );
+    }
+    if (extErr) throw extErr;
+    if (offlineErr) throw offlineErr;
 
     const srcCfg = config.sources[source];
     throw new Error(
@@ -542,26 +611,54 @@ export function createMcpServer({
     );
   }
 
-  function cacheKeyForTarget(target) {
-    return `${target.source}:${target.id || target.normalized || target.raw}`;
+  function logicalKeyForTarget(target) {
+    const versionSuffix = target.version ? `@${target.version}` : '';
+    return `${target.source}:${target.id || target.normalized || target.raw}${versionSuffix}`;
+  }
+
+  function variantKeyFor(target, args = {}) {
+    const base = logicalKeyForTarget(target);
+    const opts = {
+      abs: Boolean(args.allow_abstract),
+      meta: args.include_metadata !== false,
+      fm: args.front_matter_style || 'standard',
+      bib: Boolean(args.append_bibtex),
+      tags: String(args.custom_tags || '').trim(),
+      cmt: Boolean(args.include_comments),
+      maxA: args.max_answers ?? null,
+      minV: args.min_vote_count ?? null,
+    };
+    const optHash = crypto.createHash('sha256').update(JSON.stringify(opts)).digest('hex').slice(0, 8);
+    return `${base}#${optHash}`;
   }
 
   async function resolveDocumentEntry(args = {}, { defaultPolicy = 'prefer_cache' } = {}) {
     const policy = args.cache_policy || defaultPolicy;
 
     if (args.doc_id) {
-      const hit = cache.getByDocId(args.doc_id, { allowStale: policy !== 'refresh' });
-      if (hit && policy !== 'refresh') {
-        return { entry: hit, cached: true };
+      // Always read stored metadata even if stale so `refresh` can recover `url`/`source`.
+      const anyHit = cache.getByDocId(args.doc_id, { allowStale: true });
+      if (policy !== 'refresh') {
+        const usableHit = policy === 'cache_only'
+          ? anyHit
+          : cache.getByDocId(args.doc_id, { allowStale: true });
+        if (usableHit) {
+          if (args.allow_abstract === false && usableHit.quality?.abstractOnly && policy !== 'cache_only') {
+            // Caller explicitly forbade abstract-only while cached snapshot is abstract-only -> re-fetch below
+            args = { ...args, url: args.url || usableHit.url, source: args.source || usableHit.source };
+          } else {
+            return { entry: usableHit, cached: true };
+          }
+        }
       }
-      if (!args.url && !hit?.url) {
+      if (!args.url && !anyHit?.url) {
         throw new Error(`Document "${args.doc_id}" was not found in local snapshot cache. Pass url to fetch it.`);
       }
       if (policy === 'cache_only') {
-        if (!hit) throw new Error(`Document "${args.doc_id}" not found in local snapshot cache (cache_policy=cache_only).`);
-        return { entry: hit, cached: true };
+        if (!anyHit) throw new Error(`Document "${args.doc_id}" not found in local snapshot cache (cache_policy=cache_only).`);
+        return { entry: anyHit, cached: true };
       }
-      args = { ...args, url: args.url || hit.url, source: args.source || hit.source };
+      args = { ...args, url: args.url || anyHit.url, source: args.source || anyHit.source };
     }
 
     if (!args.url) {
@@ -576,9 +673,15 @@ export function createMcpServer({
       );
     }
 
-    const key = cacheKeyForTarget(target);
+    const logicalKey = logicalKeyForTarget(target);
+    const variantKey = variantKeyFor(target, args);
+    const requireFullText = args.allow_abstract === false;
+
     if (policy === 'prefer_cache' || policy === 'cache_only') {
-      const hit = cache.getByKey(key, { allowStale: policy === 'cache_only' });
+      const hit = cache.getByKey(variantKey, {
+        allowStale: policy === 'cache_only',
+        requireFullText: policy !== 'cache_only' && requireFullText,
+      });
       if (hit) {
         return { entry: hit, cached: true, target };
       }
@@ -594,9 +697,11 @@ export function createMcpServer({
       mode: result.mode || 'extension',
       fallbackUsed: result.fallbackUsed,
       fallbackReason: result.fallbackReason,
+      attempts: result.attempts,
     });
     const entry = cache.put({
-      key,
+      key: logicalKey,
+      variantKey,
       url: target.normalized || args.url,
       source: target.source,
       mode: result.mode || 'extension',
@@ -605,6 +710,7 @@ export function createMcpServer({
       markdown,
       quality,
       metadata: result.metadata || null,
+      structuredReferences: result.references || null,
     });
     return { entry, cached: false, target, rawResult: result };
   }
@@ -619,8 +725,10 @@ export function createMcpServer({
     if (name === 'inspect_document') {
       const { entry, cached } = await resolveDocumentEntry(args, { defaultPolicy: 'prefer_cache' });
       return {
-        docId: entry.docId,
-        resourceUri: `tomd://doc/${entry.docId}`,
+        docId: entry.snapshotId,
+        snapshotId: entry.snapshotId,
+        documentId: entry.documentId,
+        resourceUri: `tomd://doc/${entry.snapshotId}`,
         source: entry.source,
         mode: entry.mode,
         cached,
@@ -661,20 +769,27 @@ export function createMcpServer({
         heading: args.heading || null,
         includeSubsections: args.include_subsections !== false,
         maxTokens: args.max_tokens ?? null,
+        cursor: args.cursor ?? 0,
       });
       if (!extracted) {
         const available = entry.index.sections.map((s) => `${s.id} (${s.title})`).slice(0, 20).join(', ');
         throw new Error(
-          `Section not found in ${entry.docId}. Available sections: ${available || 'none'}`,
+          `Section not found in ${entry.snapshotId}. Available sections: ${available || 'none'}`,
         );
       }
       return {
-        docId: entry.docId,
-        resourceUri: `tomd://doc/${entry.docId}/section/${extracted.section.id}`,
+        docId: entry.snapshotId,
+        snapshotId: entry.snapshotId,
+        documentId: entry.documentId,
+        resourceUri: `tomd://doc/${entry.snapshotId}/section/${extracted.section.id}`,
         title: entry.title,
         cached,
         quality: entry.quality,
         section: extracted.section,
+        cursor: extracted.cursor,
+        nextCursor: extracted.nextCursor,
+        hasMore: extracted.hasMore,
+        remainingChars: extracted.remainingChars,
         truncatedToBudget: extracted.truncatedToBudget,
         nextSectionId: extracted.nextSectionId,
         nextSectionTitle: extracted.nextSectionTitle,
@@ -760,8 +875,10 @@ export function createMcpServer({
       });
       const source = args.format === 'arxiv_html' ? 'arxiv' : args.format === 'jats_xml' ? 'journal' : 'zhihu';
       const quality = buildQualityReport(converted, { source, mode: 'offline' });
+      const contentDigest = crypto.createHash('sha256').update(String(args.content ?? '')).digest('hex').slice(0, 12);
       const cachedEntry = cache.put({
-        key: args.url || `offline:${converted.title}:${converted.content.length}`,
+        key: args.url || `offline:${source}:${contentDigest}`,
+        variantKey: args.url ? `${args.url}#offline:${contentDigest}` : `offline:${source}:${contentDigest}`,
         url: args.url || '',
         source,
         mode: 'offline',
@@ -770,6 +887,7 @@ export function createMcpServer({
         markdown: converted.content,
         quality,
         metadata: converted.metadata || null,
+        structuredReferences: converted.references || null,
       });
       if (args.output_dir) {
         return persistExportResult({
@@ -808,16 +926,23 @@ export function createMcpServer({
 
       const wantSave = name === 'save_url';
       const policy = !wantSave && args.cache_policy ? args.cache_policy : 'bypass';
+      const logicalKey = logicalKeyForTarget(target);
+      const variantKey = variantKeyFor(target, args);
       if (!wantSave && (policy === 'prefer_cache' || policy === 'cache_only')) {
-        const hit = cache.getByKey(cacheKeyForTarget(target), { allowStale: policy === 'cache_only' });
+        const hit = cache.getByKey(variantKey, {
+          allowStale: policy === 'cache_only',
+          requireFullText: policy !== 'cache_only' && args.allow_abstract === false,
+        });
         if (hit) {
           const stats = estimateMarkdownStats(hit.markdown);
           return {
             source: hit.source,
             mode: hit.mode,
             cached: true,
-            docId: hit.docId,
-            resourceUri: `tomd://doc/${hit.docId}`,
+            docId: hit.snapshotId,
+            snapshotId: hit.snapshotId,
+            documentId: hit.documentId,
+            resourceUri: `tomd://doc/${hit.snapshotId}`,
             title: hit.title,
             filename: hit.filename,
             estimatedTokens: stats.estimatedTokens,
@@ -840,11 +965,13 @@ export function createMcpServer({
         mode: result.mode || 'extension',
         fallbackUsed: result.fallbackUsed,
         fallbackReason: result.fallbackReason,
+        attempts: result.attempts,
       });
 
       const cachedEntry = markdown
         ? cache.put({
-          key: cacheKeyForTarget(target),
+          key: logicalKey,
+          variantKey,
           url: target.normalized || args.url,
           source: target.source,
           mode: result.mode || 'extension',
@@ -853,6 +980,7 @@ export function createMcpServer({
           markdown,
           quality,
           metadata: result.metadata || null,
+          structuredReferences: result.references || null,
         })
         : null;
 
@@ -865,7 +993,7 @@ export function createMcpServer({
           config,
           overwrite: args.overwrite !== false,
           quality,
-          docId: cachedEntry?.docId || null,
+          docId: cachedEntry?.snapshotId || null,
         });
       }
 
@@ -873,8 +1001,10 @@ export function createMcpServer({
       return {
         source: target.source,
         mode: result.mode || 'extension',
-        docId: cachedEntry?.docId || null,
-        resourceUri: cachedEntry ? `tomd://doc/${cachedEntry.docId}` : null,
+        docId: cachedEntry?.snapshotId || null,
+        snapshotId: cachedEntry?.snapshotId || null,
+        documentId: cachedEntry?.documentId || null,
+        resourceUri: cachedEntry ? `tomd://doc/${cachedEntry.snapshotId}` : null,
         title: result.title || '',
         filename: result.filename || '',
         estimatedTokens: stats.estimatedTokens,

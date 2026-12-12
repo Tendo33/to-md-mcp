@@ -1,18 +1,25 @@
 /**
- * Local Content-Addressed Snapshot Cache for to-md-mcp.
- * Persists fetched/converted Markdown snapshots + QualityReport + DocumentIndex
- * under ~/.to-md-mcp/cache (or custom cacheDir) with bounded LRU pruning and atomic writes.
+ * Immutable Content-Addressed Snapshot Cache for to-md-mcp.
+ *
+ * Separates three distinct concepts:
+ * - `documentId` (`doc_<hash>`): logical identity of a paper/article URL or academic ID
+ * - `variantKey`: logical target + content-affecting options (e.g. allow_abstract, max_answers)
+ * - `snapshotId` (`snap_<hash>`): immutable SHA-256 content hash of the rendered Markdown
+ *
+ * Progressive reading tools and `tomd://doc/<snapshotId>` resources always point to
+ * an immutable snapshot so refreshing never shifts section IDs under an Agent's feet.
  */
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { computeDocId, indexMarkdownDocument } from '../document-index.js';
+import { computeDocId, computeSnapshotId, indexMarkdownDocument } from '../document-index.js';
 
 export const DEFAULT_CACHE_DIR = path.join(os.homedir(), '.to-md-mcp', 'cache');
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_MAX_ENTRIES = 200;
+const ALIAS_INDEX_FILE = 'variants.json';
 
 function atomicWriteJson(filePath, data) {
   const dir = path.dirname(filePath);
@@ -27,18 +34,31 @@ function atomicWriteJson(filePath, data) {
   }
 }
 
+function readJsonSafe(filePath) {
+  try {
+    if (!filePath || !fs.existsSync(filePath)) return null;
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
 export function createSnapshotCache({
   cacheDir = DEFAULT_CACHE_DIR,
   ttlMs = DEFAULT_TTL_MS,
   maxEntries = DEFAULT_MAX_ENTRIES,
   persist = true,
 } = {}) {
-  const byDocId = new Map();
-  const keyToDocId = new Map();
+  const bySnapshotId = new Map();
+  const variantToSnapshotId = new Map();
 
-  function entryFilePath(docId) {
-    const safe = String(docId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  function entryFilePath(id) {
+    const safe = String(id || '').replace(/[^a-zA-Z0-9_-]/g, '');
     return path.join(cacheDir, `${safe}.json`);
+  }
+
+  function aliasFilePath() {
+    return path.join(cacheDir, ALIAS_INDEX_FILE);
   }
 
   function isFresh(entry, now = Date.now()) {
@@ -48,38 +68,78 @@ export function createSnapshotCache({
   }
 
   function touchMemory(entry) {
-    if (!entry?.docId) return;
-    byDocId.delete(entry.docId);
-    byDocId.set(entry.docId, entry);
-    if (entry.key) keyToDocId.set(entry.key, entry.docId);
-    if (entry.url) keyToDocId.set(entry.url, entry.docId);
-    while (byDocId.size > maxEntries) {
-      const oldestId = byDocId.keys().next().value;
-      const oldest = byDocId.get(oldestId);
-      byDocId.delete(oldestId);
-      if (oldest?.key && keyToDocId.get(oldest.key) === oldestId) keyToDocId.delete(oldest.key);
-      if (oldest?.url && keyToDocId.get(oldest.url) === oldestId) keyToDocId.delete(oldest.url);
+    const sid = entry?.snapshotId || entry?.docId;
+    if (!sid) return;
+    bySnapshotId.delete(sid);
+    bySnapshotId.set(sid, entry);
+    if (entry.variantKey) variantToSnapshotId.set(entry.variantKey, sid);
+    if (entry.key) variantToSnapshotId.set(entry.key, sid);
+    while (bySnapshotId.size > maxEntries) {
+      const oldestId = bySnapshotId.keys().next().value;
+      const oldest = bySnapshotId.get(oldestId);
+      bySnapshotId.delete(oldestId);
+      if (oldest?.variantKey && variantToSnapshotId.get(oldest.variantKey) === oldestId) {
+        variantToSnapshotId.delete(oldest.variantKey);
+      }
+      if (oldest?.key && variantToSnapshotId.get(oldest.key) === oldestId) {
+        variantToSnapshotId.delete(oldest.key);
+      }
     }
   }
 
-  function hydrateFromDisk() {
+  function loadAliasesFromDisk() {
+    if (!persist || !cacheDir) return {};
+    const parsed = readJsonSafe(aliasFilePath());
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  }
+
+  function saveAliasToDisk(variantKey, snapshotId) {
+    if (!persist || !cacheDir || !variantKey) return;
+    try {
+      const current = loadAliasesFromDisk();
+      current[variantKey] = { snapshotId, updatedAt: Date.now() };
+      const keys = Object.keys(current);
+      if (keys.length > maxEntries * 2) {
+        keys
+          .sort((a, b) => (current[a]?.updatedAt || 0) - (current[b]?.updatedAt || 0))
+          .slice(0, keys.length - maxEntries * 2)
+          .forEach((k) => delete current[k]);
+      }
+      atomicWriteJson(aliasFilePath(), current);
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  function loadSnapshotFile(id) {
+    if (!persist || !cacheDir) return null;
+    const parsed = readJsonSafe(entryFilePath(id));
+    if (parsed && typeof parsed.markdown === 'string') {
+      if (!parsed.snapshotId) parsed.snapshotId = parsed.docId || id;
+      if (!parsed.docId) parsed.docId = parsed.snapshotId;
+      touchMemory(parsed);
+      return parsed;
+    }
+    return null;
+  }
+
+  function syncDiskIntoMemory() {
     if (!persist || !cacheDir || !fs.existsSync(cacheDir)) return;
     let names;
     try {
-      names = fs.readdirSync(cacheDir).filter((n) => n.startsWith('doc_') && n.endsWith('.json'));
+      names = fs.readdirSync(cacheDir).filter((n) => (n.startsWith('snap_') || n.startsWith('doc_')) && n.endsWith('.json'));
     } catch {
       return;
     }
     const loaded = [];
     for (const name of names) {
-      try {
-        const raw = fs.readFileSync(path.join(cacheDir, name), 'utf8');
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed.docId === 'string' && typeof parsed.markdown === 'string') {
-          loaded.push(parsed);
-        }
-      } catch {
-        // Ignore corrupt cache files
+      const id = name.slice(0, -5);
+      if (bySnapshotId.has(id)) continue;
+      const parsed = readJsonSafe(path.join(cacheDir, name));
+      if (parsed && typeof parsed.markdown === 'string') {
+        if (!parsed.snapshotId) parsed.snapshotId = parsed.docId || id;
+        if (!parsed.docId) parsed.docId = parsed.snapshotId;
+        loaded.push(parsed);
       }
     }
     loaded.sort((a, b) => (a.fetchedAt || 0) - (b.fetchedAt || 0));
@@ -92,7 +152,7 @@ export function createSnapshotCache({
     if (!persist || !cacheDir || !fs.existsSync(cacheDir)) return;
     try {
       const files = fs.readdirSync(cacheDir)
-        .filter((n) => n.startsWith('doc_') && n.endsWith('.json'))
+        .filter((n) => (n.startsWith('snap_') || n.startsWith('doc_')) && n.endsWith('.json'))
         .map((n) => {
           const fp = path.join(cacheDir, n);
           try {
@@ -112,10 +172,9 @@ export function createSnapshotCache({
     }
   }
 
-  hydrateFromDisk();
-
   function put({
     key,
+    variantKey = null,
     url = '',
     source = 'unknown',
     mode = 'extension',
@@ -124,13 +183,20 @@ export function createSnapshotCache({
     markdown = '',
     quality = null,
     metadata = null,
+    structuredReferences = null,
   }) {
     const canonicalKey = String(key || url || title || crypto.randomBytes(8).toString('hex'));
-    const docId = computeDocId(canonicalKey);
-    const index = indexMarkdownDocument(markdown);
+    const effectiveVariantKey = String(variantKey || canonicalKey);
+    const documentId = computeDocId(canonicalKey);
+    const snapshotId = computeSnapshotId(markdown);
+    const index = indexMarkdownDocument(markdown, { structuredReferences });
     const entry = {
-      docId,
+      snapshotId,
+      // Keep `docId` equal to immutable `snapshotId` so existing clients & `tomd://doc/<id>` URIs stay immutable
+      docId: snapshotId,
+      documentId,
       key: canonicalKey,
+      variantKey: effectiveVariantKey,
       url: url || canonicalKey,
       source,
       mode,
@@ -145,7 +211,8 @@ export function createSnapshotCache({
     touchMemory(entry);
     if (persist && cacheDir) {
       try {
-        atomicWriteJson(entryFilePath(docId), entry);
+        atomicWriteJson(entryFilePath(snapshotId), entry);
+        saveAliasToDisk(effectiveVariantKey, snapshotId);
         pruneDisk();
       } catch {
         // Keep in-memory cache working even if disk is read-only
@@ -154,36 +221,45 @@ export function createSnapshotCache({
     return entry;
   }
 
-  function getByDocId(docId, { allowStale = true } = {}) {
-    const id = String(docId ?? '').trim();
-    if (!id) return null;
-    let entry = byDocId.get(id) || null;
-    if (!entry && persist && cacheDir) {
-      const fp = entryFilePath(id);
-      if (fs.existsSync(fp)) {
-        try {
-          entry = JSON.parse(fs.readFileSync(fp, 'utf8'));
-          if (entry && entry.docId === id) touchMemory(entry);
-        } catch {
-          entry = null;
-        }
-      }
-    }
+  function getByDocId(id, { allowStale = true } = {}) {
+    const trimmed = String(id ?? '').trim();
+    if (!trimmed) return null;
+    let entry = bySnapshotId.get(trimmed) || loadSnapshotFile(trimmed);
     if (!entry) return null;
     if (!allowStale && !isFresh(entry)) return null;
     touchMemory(entry);
     return entry;
   }
 
-  function getByKey(key, { allowStale = false } = {}) {
-    const k = String(key ?? '').trim();
+  function getByKey(variantKey, { allowStale = false, requireFullText = false } = {}) {
+    const k = String(variantKey ?? '').trim();
     if (!k) return null;
-    const mappedId = keyToDocId.get(k) || computeDocId(k);
-    return getByDocId(mappedId, { allowStale });
+
+    // Check disk alias first so cross-process writes are visible immediately
+    let sid = null;
+    if (persist && cacheDir) {
+      const aliases = loadAliasesFromDisk();
+      if (aliases[k]?.snapshotId) {
+        sid = aliases[k].snapshotId;
+        variantToSnapshotId.set(k, sid);
+      }
+    }
+    if (!sid) {
+      sid = variantToSnapshotId.get(k) || null;
+    }
+    if (!sid) return null;
+
+    const entry = getByDocId(sid, { allowStale });
+    if (!entry) return null;
+    if (requireFullText && entry.quality?.abstractOnly) {
+      return null;
+    }
+    return entry;
   }
 
   function list() {
-    return Array.from(byDocId.values())
+    syncDiskIntoMemory();
+    return Array.from(bySnapshotId.values())
       .sort((a, b) => (b.fetchedAt || 0) - (a.fetchedAt || 0));
   }
 

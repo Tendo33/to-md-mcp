@@ -10,8 +10,8 @@ const ARXIV_URL_ID_RE = /\/(?:abs|pdf|html|e-print|src)\/((?:[a-z-]+(?:\.[a-z-]+
 
 const PMCID_STRICT_RE = /^(?:pmcid[:\s]+(?:PMC)?(\d+)|(PMC\d+))$/i;
 const PMID_PREFIX_RE = /^PMID[:\s]*(\d{5,9})$/i;
-const DOI_PREFIX_RE = /^(?:doi[:\s]*|https?:\/\/(?:dx\.)?doi\.org\/)(10\.\d{4,9}\/[^\s]+)$/i;
-const BARE_DOI_RE = /^(10\.\d{4,9}\/[^\s]+)$/i;
+const DOI_PREFIX_RE = /^(?:doi[:\s]*|https?:\/\/(?:dx\.)?doi\.org\/)(10\.\d{4,9}\/[^\s?#]+)(?:[?#][^\s]*)?$/i;
+const BARE_DOI_RE = /^(10\.\d{4,9}\/[^\s?#]+)$/i;
 
 const ARXIV_HOSTS = new Set([
   'arxiv.org',
@@ -257,12 +257,15 @@ export function classifyTarget(rawInput, { hint } = {}) {
   }
 
   // Preprints (bioRxiv / medRxiv): journal-md marks them PLANNED, so mark extensionSupported=false
-  // and extract the 10.1101/... DOI for Europe PMC offline resolution.
+  // and extract the 10.1101/... DOI for Europe PMC offline resolution while preserving version.
   for (const suffix of PREPRINT_HOST_SUFFIXES) {
     if (hostMatches(host, suffix)) {
       const preprintDoiMatch = parsed.pathname.match(/\/content\/(?:early\/\d+\/\d+\/\d+\/)?(10\.1101\/[^/?#]+)/i);
-      const rawPreprintDoi = preprintDoiMatch
-        ? preprintDoiMatch[1].replace(/(?:v\d+)?(?:\.(?:full(?:\.pdf)?|abstract|article-info))?$/i, '')
+      const rawToken = preprintDoiMatch ? preprintDoiMatch[1] : '';
+      const versionMatch = rawToken.match(/(v\d+)(?:\.(?:full(?:\.pdf)?|abstract|article-info))?$/i);
+      const version = versionMatch ? versionMatch[1].toLowerCase() : null;
+      const rawPreprintDoi = rawToken
+        ? rawToken.replace(/(?:v\d+)?(?:\.(?:full(?:\.pdf)?|abstract|article-info))?$/i, '')
         : '';
       const doi = rawPreprintDoi ? normalizeDoiToken(rawPreprintDoi) : null;
       return {
@@ -270,6 +273,7 @@ export function classifyTarget(rawInput, { hint } = {}) {
         kind: 'preprint_url',
         normalized: parsed.toString(),
         id: doi,
+        version,
         extensionSupported: false,
         raw,
       };

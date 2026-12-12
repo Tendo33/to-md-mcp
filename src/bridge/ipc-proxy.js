@@ -1,12 +1,14 @@
 /**
- * Multi-client Shared Daemon Loopback IPC Server & Proxy Bridge Pool.
+ * Multi-client Resilient Shared Broker (Loopback HTTP IPC Server + Auto-Recovering Proxy Pool).
  *
- * Eliminates EADDRINUSE collisions when multiple MCP clients (e.g., Cursor + Claude Code)
- * or `to-md-mcp daemon` + an MCP client run simultaneously:
- * - The first process owns the 3 extension WS ports (17389/17390/17391) and starts a
- *   loopback HTTP IPC server on 127.0.0.1:0, publishing discovery metadata to ~/.to-md-mcp/daemon.json.
- * - Subsequent processes detect the healthy owner and transparently proxy status, active-tab
- *   discovery, and bridge RPC calls over authenticated loopback HTTP.
+ * Guarantees:
+ * - Atomic lock-file election prevents simultaneous clients from overwriting `daemon.json`.
+ * - A process that fails to bind any WebSocket bridge port NEVER overwrites `daemon.json`
+ *   and instead attaches to the winning owner as a proxy.
+ * - Owner-side per-target inflight request coalescing + per-source serialization prevents
+ *   concurrent sibling clients from colliding on extension background tabs.
+ * - Proxy clients clear stale status on disconnect and automatically rediscover/re-attach
+ *   if the owner daemon exits or restarts.
  */
 
 import crypto from 'node:crypto';
@@ -18,6 +20,11 @@ import { SOURCES } from '../config.js';
 import { createBridgePool } from './bridge-pool.js';
 
 export const DEFAULT_IPC_FILE = path.join(os.homedir(), '.to-md-mcp', 'daemon.json');
+const LOCK_STALE_MS = 10_000;
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 function atomicWriteFile(filePath, content) {
   const dir = path.dirname(filePath);
@@ -46,6 +53,43 @@ function readIpcFile(ipcFile) {
 
 function portsMatch(a = {}, b = {}) {
   return SOURCES.every((id) => Number(a[id]) === Number(b[id]));
+}
+
+async function withElectionLock(ipcFile, fn) {
+  if (!ipcFile) return fn();
+  const lockPath = `${ipcFile}.lock`;
+  fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+
+  let fd = null;
+  const deadline = Date.now() + 4000;
+  while (Date.now() < deadline) {
+    try {
+      fd = fs.openSync(lockPath, 'wx', 0o600);
+      fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, ts: Date.now() }));
+      break;
+    } catch (err) {
+      if (err?.code !== 'EEXIST') break;
+      try {
+        const st = fs.statSync(lockPath);
+        if (Date.now() - st.mtimeMs > LOCK_STALE_MS) {
+          fs.unlinkSync(lockPath);
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      await sleep(50 + Math.floor(Math.random() * 50));
+    }
+  }
+
+  try {
+    return await fn();
+  } finally {
+    if (fd !== null) {
+      try { fs.closeSync(fd); } catch { /* ignore */ }
+      try { fs.unlinkSync(lockPath); } catch { /* ignore */ }
+    }
+  }
 }
 
 function httpJsonRequest({ host = '127.0.0.1', port, path: reqPath, method = 'GET', token, body = null, timeoutMs = 5000 }) {
@@ -112,8 +156,13 @@ function readJsonBody(req, maxBytes = 20 * 1024 * 1024) {
   });
 }
 
+function stableRpcKey(source, method, params) {
+  return `${source}:${method}:${JSON.stringify(params || {})}`;
+}
+
 /**
- * Start a loopback HTTP IPC server exposing an owned bridgePool to sibling processes.
+ * Start a loopback HTTP IPC server exposing an owned bridgePool to sibling processes,
+ * with per-target inflight coalescing and per-source serialization to protect extension tabs.
  */
 export async function startIpcHost({
   bridgePool,
@@ -124,6 +173,42 @@ export async function startIpcHost({
   const ipcToken = crypto.randomBytes(24).toString('hex');
   const host = config.host || '127.0.0.1';
   const expectedAuth = `Bearer ${ipcToken}`;
+
+  const inflightRpc = new Map();
+  const sourceQueues = new Map();
+
+  function enqueueBySource(source, taskFn) {
+    const prev = sourceQueues.get(source) || Promise.resolve();
+    const next = prev.then(taskFn, taskFn);
+    sourceQueues.set(source, next.catch(() => {}));
+    return next;
+  }
+
+  function executeCoalescedRpc(source, method, params, timeoutMs) {
+    const bridge = bridgePool.getBridge(source);
+    if (!bridge) {
+      const err = new Error(`Unknown source: ${source}`);
+      err.statusCode = 404;
+      return Promise.reject(err);
+    }
+    if (!bridge.isConnected()) {
+      const err = new Error(`${source} extension is not connected`);
+      err.statusCode = 503;
+      err.reason = 'not_connected';
+      return Promise.reject(err);
+    }
+
+    const key = stableRpcKey(source, method, params);
+    const existing = inflightRpc.get(key);
+    if (existing) return existing;
+
+    const task = enqueueBySource(source, () => bridge.call(method, params || {}, timeoutMs))
+      .finally(() => {
+        if (inflightRpc.get(key) === task) inflightRpc.delete(key);
+      });
+    inflightRpc.set(key, task);
+    return task;
+  }
 
   const server = http.createServer(async (req, res) => {
     const sendJson = (code, data) => {
@@ -159,22 +244,13 @@ export async function startIpcHost({
       }
       if (req.method === 'POST' && req.url === '/rpc') {
         const body = await readJsonBody(req);
-        const bridge = bridgePool.getBridge(body.source);
-        if (!bridge) {
-          sendJson(404, { error: `Unknown source: ${body.source}` });
-          return;
-        }
-        if (!bridge.isConnected()) {
-          sendJson(503, { error: `${body.source} extension is not connected`, reason: 'not_connected' });
-          return;
-        }
-        const result = await bridge.call(body.method, body.params || {}, body.timeoutMs);
+        const result = await executeCoalescedRpc(body.source, body.method, body.params || {}, body.timeoutMs);
         sendJson(200, { ok: true, result });
         return;
       }
       sendJson(404, { error: 'Not found' });
     } catch (err) {
-      sendJson(500, { error: err?.message || 'IPC handler error', reason: err?.reason || null });
+      sendJson(err?.statusCode || 500, { error: err?.message || 'IPC handler error', reason: err?.reason || null });
     }
   });
 
@@ -209,15 +285,16 @@ export async function startIpcHost({
     if (ipcFile) {
       try {
         const existing = readIpcFile(ipcFile);
-        if (existing && existing.pid === process.pid) {
+        if (existing && existing.pid === process.pid && existing.port === port) {
           fs.unlinkSync(ipcFile);
         }
       } catch { /* ignore */ }
     }
+    if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
     await new Promise((resolve) => server.close(() => resolve()));
   }
 
-  return { host, port, ipcToken, stop };
+  return { host, port, ipcToken, stop, executeCoalescedRpc };
 }
 
 /**
@@ -247,24 +324,87 @@ export async function probeLiveIpcDaemon({ config, ipcFile = DEFAULT_IPC_FILE, t
   return null;
 }
 
+function emptyDisconnectedStatus(config, ownerPid, ipcPort, error = null) {
+  const bridges = {};
+  for (const id of SOURCES) {
+    bridges[id] = {
+      source: id,
+      name: config.sources[id].name,
+      listening: false,
+      connected: false,
+      proxied: true,
+    };
+  }
+  return {
+    router: 'to-md-mcp',
+    listeningCount: 0,
+    connectedCount: 0,
+    vaultDir: config.vaultDir || null,
+    offlineFallback: Boolean(config.offlineFallback),
+    bridges,
+    sharedDaemon: { mode: 'proxy', ownerPid, ipcPort, unreachable: true, ...(error ? { error } : {}) },
+  };
+}
+
 /**
- * Create a ProxyBridgePool that forwards bridge calls to a running owner daemon over loopback IPC.
+ * Create a self-healing ProxyBridgePool that forwards bridge calls to a running owner daemon
+ * and automatically rediscovers a new owner (or clears stale status) if the owner exits.
  */
-export function createProxyBridgePool({ info, initialStatus = null, config, logger = { info() {}, warn() {}, error() {} } }) {
+export function createProxyBridgePool({
+  info,
+  initialStatus = null,
+  config,
+  ipcFile = DEFAULT_IPC_FILE,
+  logger = { info() {}, warn() {}, error() {} },
+}) {
+  let currentInfo = info;
   let cachedStatus = initialStatus;
+
+  async function ensureOwnerAlive() {
+    const live = await probeLiveIpcDaemon({ config, ipcFile });
+    if (live) {
+      currentInfo = live.info;
+      cachedStatus = live.status;
+      return true;
+    }
+    return false;
+  }
+
+  async function requestWithRediscovery(reqSpec) {
+    try {
+      return await httpJsonRequest({
+        host: currentInfo.host || '127.0.0.1',
+        port: currentInfo.port,
+        token: currentInfo.ipcToken,
+        ...reqSpec,
+      });
+    } catch (firstErr) {
+      // Only rediscover on transport failure (owner exited/restarted), not HTTP 4xx/5xx from live owner
+      if (firstErr?.statusCode) throw firstErr;
+      const recovered = await ensureOwnerAlive();
+      if (!recovered) {
+        cachedStatus = emptyDisconnectedStatus(config, currentInfo.pid, currentInfo.port, firstErr?.message);
+        throw firstErr;
+      }
+      return httpJsonRequest({
+        host: currentInfo.host || '127.0.0.1',
+        port: currentInfo.port,
+        token: currentInfo.ipcToken,
+        ...reqSpec,
+      });
+    }
+  }
 
   async function refreshStatus() {
     try {
-      cachedStatus = await httpJsonRequest({
-        host: info.host || '127.0.0.1',
-        port: info.port,
+      cachedStatus = await requestWithRediscovery({
         path: '/status',
         method: 'GET',
-        token: info.ipcToken,
         timeoutMs: 1500,
       });
     } catch (err) {
-      logger.warn(`Failed refreshing shared daemon status: ${err.message}`);
+      logger.warn(`Shared daemon unreachable: ${err.message}`);
+      cachedStatus = emptyDisconnectedStatus(config, currentInfo.pid, currentInfo.port, err.message);
     }
     return cachedStatus;
   }
@@ -280,12 +420,9 @@ export function createProxyBridgePool({ info, initialStatus = null, config, logg
         return Boolean(cachedStatus?.bridges?.[id]?.connected);
       },
       async call(method, params = {}, timeoutMs = config.requestTimeoutMs) {
-        const res = await httpJsonRequest({
-          host: info.host || '127.0.0.1',
-          port: info.port,
+        const res = await requestWithRediscovery({
           path: '/rpc',
           method: 'POST',
-          token: info.ipcToken,
           body: { source: id, method, params, timeoutMs },
           timeoutMs: Math.max(5000, Number(timeoutMs || config.requestTimeoutMs) + 3000),
         });
@@ -294,7 +431,7 @@ export function createProxyBridgePool({ info, initialStatus = null, config, logg
       getStatus() {
         return cachedStatus?.bridges?.[id] || {
           source: id,
-          listening: true,
+          listening: false,
           connected: false,
           proxied: true,
         };
@@ -304,10 +441,12 @@ export function createProxyBridgePool({ info, initialStatus = null, config, logg
 
   return {
     isProxy: true,
-    ownerPid: info.pid,
+    get ownerPid() {
+      return currentInfo.pid;
+    },
     async startAll() {
       await refreshStatus();
-      return Object.fromEntries(SOURCES.map((id) => [id, { ok: true, proxied: true, ownerPid: info.pid }]));
+      return Object.fromEntries(SOURCES.map((id) => [id, { ok: true, proxied: true, ownerPid: currentInfo.pid }]));
     },
     async stopAll() {
       // Proxy does not shut down the shared owner daemon
@@ -318,23 +457,21 @@ export function createProxyBridgePool({ info, initialStatus = null, config, logg
     async getStatusAsync() {
       const s = await refreshStatus();
       return {
-        ...(s || { router: 'to-md-mcp', listeningCount: 0, connectedCount: 0, bridges: {} }),
-        sharedDaemon: { mode: 'proxy', ownerPid: info.pid, ipcPort: info.port },
+        ...s,
+        sharedDaemon: s?.sharedDaemon || { mode: 'proxy', ownerPid: currentInfo.pid, ipcPort: currentInfo.port },
       };
     },
     getStatus() {
+      const base = cachedStatus || emptyDisconnectedStatus(config, currentInfo.pid, currentInfo.port);
       return {
-        ...(cachedStatus || { router: 'to-md-mcp', listeningCount: 0, connectedCount: 0, bridges: {} }),
-        sharedDaemon: { mode: 'proxy', ownerPid: info.pid, ipcPort: info.port },
+        ...base,
+        sharedDaemon: base.sharedDaemon || { mode: 'proxy', ownerPid: currentInfo.pid, ipcPort: currentInfo.port },
       };
     },
     async findActiveTabSource() {
-      const res = await httpJsonRequest({
-        host: info.host || '127.0.0.1',
-        port: info.port,
+      const res = await requestWithRediscovery({
         path: '/active-tab',
         method: 'POST',
-        token: info.ipcToken,
         body: {},
         timeoutMs: 8000,
       });
@@ -344,8 +481,10 @@ export function createProxyBridgePool({ info, initialStatus = null, config, logg
 }
 
 /**
- * Acquire a shared bridge pool: attach to an existing live daemon via IPC if present,
- * otherwise own the WebSocket ports and expose an IPC host for sibling clients.
+ * Acquire a shared bridge pool with atomic lock-file election:
+ * - Attaches to a healthy live daemon via IPC if present.
+ * - Otherwise binds the WebSocket ports; if ALL ports fail to bind, refuses to publish
+ *   a broken `daemon.json` and re-probes for a live owner before returning.
  */
 export async function acquireSharedBridgePool({
   config,
@@ -353,40 +492,76 @@ export async function acquireSharedBridgePool({
   logger = { info() {}, warn() {}, error() {} },
   allowProxy = true,
 }) {
-  if (allowProxy) {
-    const live = await probeLiveIpcDaemon({ config, ipcFile });
-    if (live) {
-      logger.info(`Attached to shared to-md-mcp daemon (pid ${live.info.pid}) via loopback IPC`);
-      return createProxyBridgePool({
-        info: live.info,
-        initialStatus: live.status,
-        config,
-        logger,
-      });
+  return withElectionLock(ipcFile, async () => {
+    if (allowProxy) {
+      const live = await probeLiveIpcDaemon({ config, ipcFile });
+      if (live) {
+        logger.info(`Attached to shared to-md-mcp daemon (pid ${live.info.pid}) via loopback IPC`);
+        return createProxyBridgePool({
+          info: live.info,
+          initialStatus: live.status,
+          config,
+          ipcFile,
+          logger,
+        });
+      }
     }
-  }
 
-  const pool = createBridgePool({ config, logger });
-  const bound = await pool.startAll();
-  const ipcHost = await startIpcHost({ bridgePool: pool, config, ipcFile, logger });
+    const pool = createBridgePool({ config, logger });
+    const bound = await pool.startAll();
+    const listeningCount = SOURCES.filter((id) => bound[id]?.ok).length;
 
-  const originalStopAll = pool.stopAll.bind(pool);
-  const originalGetStatus = pool.getStatus.bind(pool);
-  return {
-    ...pool,
-    isProxy: false,
-    ownerPid: process.pid,
-    bound,
-    ipcHost,
-    getStatus() {
+    if (listeningCount === 0) {
+      await pool.stopAll();
+      if (allowProxy) {
+        const liveAfterRace = await probeLiveIpcDaemon({ config, ipcFile });
+        if (liveAfterRace) {
+          logger.info(`Port bind lost race; attached to live daemon (pid ${liveAfterRace.info.pid})`);
+          return createProxyBridgePool({
+            info: liveAfterRace.info,
+            initialStatus: liveAfterRace.status,
+            config,
+            ipcFile,
+            logger,
+          });
+        }
+      }
+      logger.warn('Failed to bind any bridge ports; running in offline-fallback-only mode without publishing daemon.json');
       return {
-        ...originalGetStatus(),
-        sharedDaemon: { mode: 'owner', ownerPid: process.pid, ipcPort: ipcHost.port },
+        ...pool,
+        isProxy: false,
+        ownerPid: process.pid,
+        bound,
+        ipcHost: null,
+        getStatus() {
+          return {
+            ...pool.getStatus(),
+            sharedDaemon: { mode: 'degraded', ownerPid: process.pid, ipcPort: null },
+          };
+        },
       };
-    },
-    async stopAll() {
-      await ipcHost.stop();
-      await originalStopAll();
-    },
-  };
+    }
+
+    const ipcHost = await startIpcHost({ bridgePool: pool, config, ipcFile, logger });
+
+    const originalStopAll = pool.stopAll.bind(pool);
+    const originalGetStatus = pool.getStatus.bind(pool);
+    return {
+      ...pool,
+      isProxy: false,
+      ownerPid: process.pid,
+      bound,
+      ipcHost,
+      getStatus() {
+        return {
+          ...originalGetStatus(),
+          sharedDaemon: { mode: 'owner', ownerPid: process.pid, ipcPort: ipcHost.port },
+        };
+      },
+      async stopAll() {
+        await ipcHost.stop();
+        await originalStopAll();
+      },
+    };
+  });
 }

@@ -99,6 +99,8 @@ export function convertOfflineContent({
   let meta = { title, authors, year, journal, doi, arxivId, pmcid };
   let body = '';
   let sourceTag = 'web';
+  let hasBody = true;
+  let structuredReferences = null;
 
   if (format === 'jats_xml' || (!format && /<article\b[^>]*xmlns:xlink|<article-meta>/i.test(raw))) {
     const parsed = jatsXmlToMarkdown(raw);
@@ -112,6 +114,16 @@ export function convertOfflineContent({
       arxivId,
     };
     body = parsed.body;
+    hasBody = parsed.hasBody;
+    structuredReferences = parsed.references.length > 0
+      ? parsed.references.map((r, i) => ({
+        index: i + 1,
+        text: r.text,
+        doi: r.doi || null,
+        arxivId: null,
+        url: r.doi ? `https://doi.org/${r.doi}` : null,
+      }))
+      : null;
     sourceTag = 'journal';
   } else {
     const extractedTitle = title
@@ -146,6 +158,15 @@ export function convertOfflineContent({
     title: meta.title || stem,
     content: markdown,
     metadata: meta,
+    hasBody,
+    ...(hasBody ? {} : {
+      abstractOnly: true,
+      partial: {
+        reason: 'no_body',
+        message: 'JATS XML contains no <body> full text; only abstract/metadata was extracted.',
+      },
+    }),
+    ...(structuredReferences ? { references: structuredReferences } : {}),
     mode: 'offline',
   };
 }

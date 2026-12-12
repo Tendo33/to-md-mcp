@@ -5,20 +5,30 @@
  */
 
 import crypto from 'node:crypto';
+import { normalizeDoiToken } from './router.js';
 import { estimateMarkdownStats } from './storage/file-writer.js';
 
-const REFERENCE_HEADING_RE = /^(?:references|bibliography|works cited|参考文献|引用文献|参考资料)\b/i;
-const DOI_IN_TEXT_RE = /\b(10\.\d{4,9}\/[^\s),;\]"']+)/i;
+const REFERENCE_HEADING_RE = /^(?:(?:references|bibliography|works cited)\b|参考文献|引用文献|参考资料)/i;
+const DOI_IN_TEXT_RE = /\b(10\.\d{4,9}\/[^\s,;\]"']+)/i;
 const ARXIV_IN_TEXT_RE = /\b(?:arXiv:\s*)?(\d{4}\.\d{4,5}(?:v\d+)?)\b/i;
 const URL_IN_TEXT_RE = /https?:\/\/[^\s)>\]"']+/i;
 
 /**
- * Compute a stable short document ID from a canonical key or content.
+ * Compute a stable short logical document ID from a canonical key.
  * @param {string} key
  */
 export function computeDocId(key) {
   const hash = crypto.createHash('sha256').update(String(key ?? '')).digest('hex').slice(0, 12);
   return `doc_${hash}`;
+}
+
+/**
+ * Compute an immutable content-addressed snapshot ID from Markdown content + quality state.
+ * @param {string} markdown
+ */
+export function computeSnapshotId(markdown) {
+  const hash = crypto.createHash('sha256').update(String(markdown ?? '')).digest('hex').slice(0, 12);
+  return `snap_${hash}`;
 }
 
 function splitFrontMatter(markdown) {
@@ -88,8 +98,9 @@ function slugifyHeading(title) {
 /**
  * Index a Markdown document into sections, tables, display equations, and references.
  * @param {string} markdown
+ * @param {{ structuredReferences?: Array<{ index: number, text: string, doi?: string | null, arxivId?: string | null, url?: string | null }> | null }} [options]
  */
-export function indexMarkdownDocument(markdown) {
+export function indexMarkdownDocument(markdown, { structuredReferences = null } = {}) {
   const text = String(markdown ?? '');
   const { frontMatter, bodyStartLine, lines } = splitFrontMatter(text);
   const totalLines = lines.length;
@@ -292,39 +303,54 @@ export function indexMarkdownDocument(markdown) {
     }
   }
 
-  // Pass 3: extract references from Reference/Bibliography section
+  // Pass 3: prefer pre-parsed structured references (e.g. JATS <ref-list>), else parse Markdown Reference section
   const references = [];
-  const refSection = sections.find((s) => REFERENCE_HEADING_RE.test(s.title));
-  if (refSection) {
-    const refLines = lines.slice(refSection.startLine + 1, refSection.endLine + 1);
-    let current = '';
-    const flushRef = () => {
-      const cleaned = current.replace(/^\s*(?:\d+[.)]\s*|[-*]\s*|\[\d+\]\s*)/, '').trim();
-      current = '';
-      if (!cleaned) return;
-      const doi = cleaned.match(DOI_IN_TEXT_RE)?.[1]?.replace(/[.,;)]+$/, '') || null;
-      const arxivId = cleaned.match(ARXIV_IN_TEXT_RE)?.[1] || null;
-      const url = cleaned.match(URL_IN_TEXT_RE)?.[0]?.replace(/[.,;)]+$/, '') || null;
+  if (Array.isArray(structuredReferences) && structuredReferences.length > 0) {
+    for (let i = 0; i < structuredReferences.length; i += 1) {
+      const r = structuredReferences[i];
+      if (!r?.text) continue;
       references.push({
         index: references.length + 1,
-        text: cleaned,
-        doi,
-        arxivId,
-        url,
+        text: String(r.text),
+        doi: r.doi ? normalizeDoiToken(r.doi) : null,
+        arxivId: r.arxivId || null,
+        url: r.url || (r.doi ? `https://doi.org/${normalizeDoiToken(r.doi)}` : null),
       });
-    };
-    for (const rawLine of refLines) {
-      const t = rawLine.trim();
-      if (!t) {
-        flushRef();
-      } else if (/^(?:\d+[.)]\s+|[-*]\s+|\[\d+\]\s+)/.test(t)) {
-        flushRef();
-        current = t;
-      } else {
-        current = current ? `${current} ${t}` : t;
-      }
     }
-    flushRef();
+  } else {
+    const refSection = sections.find((s) => REFERENCE_HEADING_RE.test(s.title));
+    if (refSection) {
+      const refLines = lines.slice(refSection.startLine + 1, refSection.endLine + 1);
+      let current = '';
+      const flushRef = () => {
+        const cleaned = current.replace(/^\s*(?:\d+[.)]\s*|[-*]\s*|\[\d+\]\s*)/, '').trim();
+        current = '';
+        if (!cleaned) return;
+        const doiRaw = cleaned.match(DOI_IN_TEXT_RE)?.[1] || '';
+        const doi = doiRaw ? normalizeDoiToken(doiRaw) : null;
+        const arxivId = cleaned.match(ARXIV_IN_TEXT_RE)?.[1] || null;
+        const url = cleaned.match(URL_IN_TEXT_RE)?.[0]?.replace(/[.,;)]+$/, '') || null;
+        references.push({
+          index: references.length + 1,
+          text: cleaned,
+          doi,
+          arxivId,
+          url,
+        });
+      };
+      for (const rawLine of refLines) {
+        const t = rawLine.trim();
+        if (!t) {
+          flushRef();
+        } else if (/^(?:\d+[.)]\s+|[-*]\s+|\[\d+\]\s+)/.test(t)) {
+          flushRef();
+          current = t;
+        } else {
+          current = current ? `${current} ${t}` : t;
+        }
+      }
+      flushRef();
+    }
   }
 
   const fullStats = estimateMarkdownStats(text);
@@ -349,13 +375,14 @@ export function indexMarkdownDocument(markdown) {
 
 /**
  * Extract a section's Markdown text from a document, optionally including subsections
- * and respecting a soft token budget.
+ * and respecting a resumable cursor + soft token budget.
  */
 export function extractSectionMarkdown(markdown, index, {
   sectionId = null,
   heading = null,
   includeSubsections = true,
   maxTokens = null,
+  cursor = 0,
 } = {}) {
   const sections = index?.sections || [];
   if (sections.length === 0) return null;
@@ -390,13 +417,35 @@ export function extractSectionMarkdown(markdown, index, {
   }
 
   const lines = String(markdown ?? '').split(/\r?\n/);
-  let content = lines.slice(startSec.startLine, endLine + 1).join('\n').trim();
+  const fullContent = lines.slice(startSec.startLine, endLine + 1).join('\n').trim();
+  const startOffset = Math.max(0, Math.min(fullContent.length, Number.parseInt(String(cursor ?? 0), 10) || 0));
+
+  let content = fullContent.slice(startOffset);
   let truncatedToBudget = false;
+  let nextCursor = null;
+  let hasMore = false;
+
   if (Number.isFinite(Number(maxTokens)) && Number(maxTokens) > 0) {
-    const maxChars = Math.max(200, Math.floor(Number(maxTokens) * 3.5));
+    const maxChars = Math.max(120, Math.floor(Number(maxTokens) * 3.5));
     if (content.length > maxChars) {
-      content = `${content.slice(0, maxChars).trimEnd()}\n\n...[truncated to ~${Math.floor(Number(maxTokens))} token budget]`;
-      truncatedToBudget = true;
+      // Prefer splitting cleanly on a paragraph or newline boundary within the last 30% of budget
+      let splitAt = maxChars;
+      const minBound = Math.floor(maxChars * 0.7);
+      const paraBreak = content.lastIndexOf('\n\n', maxChars);
+      if (paraBreak >= minBound) {
+        splitAt = paraBreak;
+      } else {
+        const lineBreak = content.lastIndexOf('\n', maxChars);
+        if (lineBreak >= minBound) splitAt = lineBreak;
+      }
+      content = content.slice(0, splitAt).trimEnd();
+      nextCursor = startOffset + splitAt;
+      while (nextCursor < fullContent.length && (fullContent[nextCursor] === '\n' || fullContent[nextCursor] === '\r')) {
+        nextCursor += 1;
+      }
+      hasMore = nextCursor < fullContent.length;
+      if (!hasMore) nextCursor = null;
+      truncatedToBudget = hasMore;
     }
   }
 
@@ -412,6 +461,10 @@ export function extractSectionMarkdown(markdown, index, {
       endLine,
       estimatedTokens: stats.estimatedTokens,
     },
+    cursor: startOffset,
+    nextCursor,
+    hasMore,
+    remainingChars: hasMore && nextCursor !== null ? Math.max(0, fullContent.length - nextCursor) : 0,
     truncatedToBudget,
     nextSectionId: nextSection ? nextSection.id : null,
     nextSectionTitle: nextSection ? nextSection.title : null,

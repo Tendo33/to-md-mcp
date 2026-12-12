@@ -325,21 +325,27 @@ export function createWsBridgeServer({
   }
 
   async function start() {
-    if (server) return getAddress();
-    server = http.createServer((_req, res) => {
+    if (server && server.listening) return getAddress();
+    const srv = http.createServer((_req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(getStatus()));
     });
-    server.requestTimeout = 15000;
-    server.headersTimeout = 10000;
-    server.on('upgrade', handleUpgrade);
-    await new Promise((resolve, reject) => {
-      server.once('error', reject);
-      server.listen(port, host, () => {
-        server.removeListener('error', reject);
-        resolve();
+    srv.requestTimeout = 15000;
+    srv.headersTimeout = 10000;
+    srv.on('upgrade', handleUpgrade);
+    try {
+      await new Promise((resolve, reject) => {
+        srv.once('error', reject);
+        srv.listen(port, host, () => {
+          srv.removeListener('error', reject);
+          resolve();
+        });
       });
-    });
+    } catch (err) {
+      try { srv.close(); } catch { /* ignore */ }
+      throw err;
+    }
+    server = srv;
     return getAddress();
   }
 
@@ -367,7 +373,7 @@ export function createWsBridgeServer({
       source: sourceId,
       name,
       service: serviceName,
-      listening: Boolean(server),
+      listening: Boolean(server && server.listening),
       connected: isConnected(),
       address: getAddress(),
       tokenConfigured: Boolean(token),

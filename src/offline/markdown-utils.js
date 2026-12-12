@@ -394,9 +394,10 @@ export function jatsXmlToMarkdown(xml) {
   }
 
   const bodyMatch = src.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
-  if (bodyMatch) {
-    const bodyText = formatJatsFragment(bodyMatch[1]);
-    if (bodyText) parts.push(bodyText);
+  const bodyText = bodyMatch ? formatJatsFragment(bodyMatch[1]) : '';
+  const hasBody = Boolean(bodyText && bodyText.trim().length > 0);
+  if (hasBody) {
+    parts.push(bodyText);
   }
 
   const references = extractJatsReferences(src);
@@ -412,6 +413,7 @@ export function jatsXmlToMarkdown(xml) {
   return {
     metadata: { title, journal, doi, pmcid, year, authors },
     references,
+    hasBody,
     body: parts.join('\n\n').replace(/\n{3,}/g, '\n\n').trim(),
   };
 }
