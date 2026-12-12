@@ -42,16 +42,32 @@ export async function runDoctor({
   output = process.stdout,
 } = {}) {
   const config = loadConfig({ flags, env });
+  const nodeMajor = Number.parseInt(String(process.versions.node || '').split('.')[0], 10);
   const report = {
     nodeVersion: process.version,
+    nodeSupported: Number.isFinite(nodeMajor) && nodeMajor >= 20,
     configPath: config.configPath,
     configExists: config.configExists,
+    configMode: null,
+    configPermissionsOk: null,
     tokenConfigured: Boolean(config.token),
     vaultDir: config.vaultDir || null,
     vaultWritable: null,
     offlineFallback: config.offlineFallback,
     bridges: {},
   };
+
+  if (config.configExists && process.platform !== 'win32') {
+    try {
+      const st = await fs.stat(config.configPath);
+      const mode = st.mode & 0o777;
+      report.configMode = `0${mode.toString(8).padStart(3, '0')}`;
+      report.configPermissionsOk = (mode & 0o077) === 0;
+    } catch {
+      report.configMode = null;
+      report.configPermissionsOk = null;
+    }
+  }
 
   if (config.vaultDir) {
     try {
@@ -80,8 +96,14 @@ export async function runDoctor({
 
   output.write('\nto-md-mcp doctor\n');
   output.write('================\n');
-  output.write(`Node.js         : ${report.nodeVersion}\n`);
+  output.write(`Node.js         : ${report.nodeVersion}${report.nodeSupported ? ' (ok)' : ' (WARNING: Node.js >= 20 required)'}\n`);
   output.write(`Config file     : ${report.configPath} (${report.configExists ? 'found' : 'not found — run `to-md-mcp init`'})\n`);
+  if (report.configMode !== null) {
+    const permMsg = report.configPermissionsOk
+      ? `${report.configMode} (ok)`
+      : `${report.configMode} (WARNING: group/world accessible — run \`chmod 600 ${report.configPath}\`)`;
+    output.write(`Config perms    : ${permMsg}\n`);
+  }
   output.write(`Shared token    : ${report.tokenConfigured ? 'configured' : 'missing (open mode — recommended to set via `init`)'}\n`);
   if (report.vaultDir) {
     output.write(`Vault directory : ${report.vaultDir} (${report.vaultWritable ? 'writable' : 'NOT writable / missing'})\n`);

@@ -169,6 +169,57 @@ export function buildBibtex({
   return `## BibTeX\n\n\`\`\`bibtex\n@${entryType}{${key},\n${fields.join(',\n')}\n}\n\`\`\``;
 }
 
+function cleanTableCell(cellHtml) {
+  return decodeEntities(
+    String(cellHtml ?? '')
+      .replace(/<br\s*\/?>/gi, ' ')
+      .replace(/<[^>]+>/g, ' '),
+  )
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\|/g, '\\|');
+}
+
+function convertHtmlTable(tableInner) {
+  const captionMatch = tableInner.match(/<caption\b[^>]*>([\s\S]*?)<\/caption>/i);
+  const caption = captionMatch ? stripTags(captionMatch[1]) : '';
+
+  const rows = [];
+  const rowRe = /<tr\b[^>]*>([\s\S]*?)<\/tr>/gi;
+  let rm;
+  while ((rm = rowRe.exec(tableInner)) !== null) {
+    const cells = [];
+    const cellRe = /<(th|td)\b([^>]*)>([\s\S]*?)<\/\1>/gi;
+    let cm;
+    while ((cm = cellRe.exec(rm[1])) !== null) {
+      const text = cleanTableCell(cm[3]);
+      cells.push(text);
+      const spanMatch = cm[2].match(/\bcolspan=["']?(\d+)["']?/i);
+      const span = spanMatch ? Math.min(20, Math.max(1, Number.parseInt(spanMatch[1], 10))) : 1;
+      for (let i = 1; i < span; i++) cells.push('');
+    }
+    if (cells.length > 0) rows.push(cells);
+  }
+
+  if (rows.length === 0) return '';
+  const maxCols = Math.max(...rows.map((r) => r.length));
+  if (maxCols === 0) return '';
+
+  const padRow = (r) => {
+    const out = r.slice(0, maxCols);
+    while (out.length < maxCols) out.push('');
+    return `| ${out.join(' | ')} |`;
+  };
+
+  const lines = [
+    padRow(rows[0]),
+    `| ${Array(maxCols).fill('---').join(' | ')} |`,
+    ...rows.slice(1).map(padRow),
+  ];
+  const prefix = caption ? `*${caption}*\n\n` : '';
+  return `\n\n${prefix}${lines.join('\n')}\n\n`;
+}
+
 /**
  * Convert HTML (including ar5iv / arXiv HTML LaTeXML math annotations) to clean Markdown.
  */
@@ -259,6 +310,21 @@ export function htmlToMarkdown(rawHtml, { baseUrl = '' } = {}) {
     return t ? `*${t}*` : '';
   });
 
+  // Convert HTML tables to GFM tables with placeholders (handle innermost first)
+  const tables = [];
+  for (let pass = 0; pass < 4; pass++) {
+    let replaced = false;
+    html = html.replace(/<table\b[^>]*>((?:(?!<table\b)[\s\S])*?)<\/table>/gi, (_m, inner) => {
+      replaced = true;
+      const mdTable = convertHtmlTable(inner);
+      if (!mdTable) return '';
+      const token = `@@TABLEBLOCK_${tables.length}@@`;
+      tables.push(mdTable);
+      return token;
+    });
+    if (!replaced) break;
+  }
+
   // Blockquotes
   html = html.replace(/<blockquote\b[^>]*>([\s\S]*?)<\/blockquote>/gi, (_m, inner) => {
     const lines = stripTags(inner).split('\n').map((l) => `> ${l.trim()}`);
@@ -274,7 +340,8 @@ export function htmlToMarkdown(rawHtml, { baseUrl = '' } = {}) {
   // Strip remaining tags & decode entities
   let md = decodeEntities(html.replace(/<[^>]+>/g, ''));
 
-  // Restore code blocks
+  // Restore code blocks and tables
+  md = md.replace(/@@TABLEBLOCK_(\d+)@@/g, (_m, idx) => tables[Number(idx)] || '');
   md = md.replace(/@@CODEBLOCK_(\d+)@@/g, (_m, idx) => codeBlocks[Number(idx)] || '');
 
   // Normalize whitespace
@@ -355,10 +422,20 @@ function formatJatsFragment(xml) {
   // Italic / Bold / Inline refs
   s = s.replace(/<bold\b[^>]*>([\s\S]*?)<\/bold>/gi, '**$1**');
   s = s.replace(/<italic\b[^>]*>([\s\S]*?)<\/italic>/gi, '*$1*');
+  // Tables inside JATS XML
+  const jatsTables = [];
+  s = s.replace(/<table\b[^>]*>((?:(?!<table\b)[\s\S])*?)<\/table>/gi, (_m, inner) => {
+    const mdTable = convertHtmlTable(inner);
+    if (!mdTable) return '';
+    const token = `@@JATSTABLE_${jatsTables.length}@@`;
+    jatsTables.push(mdTable);
+    return token;
+  });
   s = s.replace(/<p\b[^>]*>([\s\S]*?)<\/p>/gi, (_m, inner) => `\n\n${stripTags(inner)}\n\n`);
   s = s.replace(/<list-item\b[^>]*>([\s\S]*?)<\/list-item>/gi, (_m, inner) => `\n- ${stripTags(inner)}`);
 
   return decodeEntities(s.replace(/<[^>]+>/g, ''))
+    .replace(/@@JATSTABLE_(\d+)@@/g, (_m, idx) => jatsTables[Number(idx)] || '')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();

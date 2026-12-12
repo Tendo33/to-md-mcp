@@ -62,12 +62,36 @@ test('runInit creates 0600 config file and runDoctor detects live bridge pool', 
         env: {},
         output: { write: (s) => { doctorOut += s; } },
       });
+      assert.equal(report.nodeSupported, true);
       assert.equal(report.configExists, true);
+      if (process.platform !== 'win32') {
+        assert.equal(report.configMode, '0600');
+        assert.equal(report.configPermissionsOk, true);
+      }
       assert.equal(report.vaultWritable, true);
       assert.equal(report.bridges.zhihu.status, 'listening');
       assert.equal(report.bridges.arxiv.status, 'listening');
       assert.equal(report.bridges.journal.status, 'listening');
       assert.equal(JSON.parse(doctorOut).tokenConfigured, true);
+
+      // Verify overly permissive config file triggers a warning on POSIX
+      if (process.platform !== 'win32') {
+        await fs.chmod(cfgPath, 0o644);
+        let warnText = '';
+        const warnReport = await runDoctor({
+          flags: {
+            config: cfgPath,
+            'zhihu-port': String(bound.zhihu.address.port),
+            'arxiv-port': String(bound.arxiv.address.port),
+            'journal-port': String(bound.journal.address.port),
+          },
+          env: {},
+          output: { write: (s) => { warnText += s; } },
+        });
+        assert.equal(warnReport.configMode, '0644');
+        assert.equal(warnReport.configPermissionsOk, false);
+        assert.match(warnText, /chmod 600/);
+      }
     } finally {
       await pool.stopAll();
     }
