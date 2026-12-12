@@ -53,6 +53,7 @@
     "daemon": "node bin/to-md-mcp.js daemon",
     "test": "node --test tests/*.test.js",
     "lint": "node scripts/lint.js",
+    "check:parity": "node scripts/check-parity.js",
     "check:pack": "npm pack --dry-run"
   }
 }
