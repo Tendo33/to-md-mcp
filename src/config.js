@@ -9,6 +9,21 @@ import path from 'node:path';
 
 export const DEFAULT_CONFIG_PATH = path.join(os.homedir(), '.to-md-mcp.json');
 
+/**
+ * Expand a leading `~` or `~/` path to the current user's home directory.
+ * @param {string} input
+ * @returns {string}
+ */
+export function expandHome(input) {
+  const s = String(input ?? '').trim();
+  if (!s) return '';
+  if (s === '~') return os.homedir();
+  if (s.startsWith('~/') || s.startsWith('~\\')) {
+    return path.join(os.homedir(), s.slice(2));
+  }
+  return s;
+}
+
 export const SOURCES = Object.freeze(['zhihu', 'arxiv', 'journal']);
 
 export const DEFAULT_PORTS = Object.freeze({
@@ -169,7 +184,7 @@ export function loadConfig({
   configPath = undefined,
 } = {}) {
   const resolvedConfigPath = path.resolve(
-    String(flags.config || env.TO_MD_CONFIG || configPath || DEFAULT_CONFIG_PATH),
+    expandHome(String(flags.config || env.TO_MD_CONFIG || configPath || DEFAULT_CONFIG_PATH)),
   );
   const fileCfg = readConfigFile(resolvedConfigPath);
   const filePorts = fileCfg.ports && typeof fileCfg.ports === 'object' ? fileCfg.ports : {};
@@ -180,9 +195,9 @@ export function loadConfig({
     flags.token || env.TO_MD_TOKEN || fileCfg.token || '',
   ).trim();
 
-  const sharedVaultRaw = String(
-    flags['vault-dir'] || flags.vault || env.TO_MD_VAULT_DIR || fileCfg.vaultDir || '',
-  ).trim();
+  const sharedVaultRaw = expandHome(
+    String(flags['vault-dir'] || flags.vault || env.TO_MD_VAULT_DIR || fileCfg.vaultDir || ''),
+  );
   const vaultDir = sharedVaultRaw ? path.resolve(sharedVaultRaw) : '';
 
   const offlineFallback = parseBool(
@@ -204,9 +219,9 @@ export function loadConfig({
     const token = String(
       flags[`${id}-token`] || env[meta.envToken] || fileTokens[id] || sharedToken || '',
     ).trim();
-    const specificVault = String(
-      flags[`${id}-vault-dir`] || env[meta.envVaultDir] || '',
-    ).trim();
+    const specificVault = expandHome(
+      String(flags[`${id}-vault-dir`] || env[meta.envVaultDir] || ''),
+    );
     const subdir = String(
       fileSubdirs[id] !== undefined ? fileSubdirs[id] : meta.defaultSubdir,
     ).trim();

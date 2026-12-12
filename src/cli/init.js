@@ -10,6 +10,7 @@ import readline from 'node:readline/promises';
 import {
   DEFAULT_PORTS,
   DEFAULT_SUBDIRS,
+  expandHome,
   loadConfig,
   writeConfigFile,
 } from '../config.js';
@@ -76,7 +77,8 @@ export async function runInit({
     token = generatePairingToken();
   }
 
-  const resolvedVault = vaultDir ? path.resolve(vaultDir) : '';
+  const expandedVault = expandHome(vaultDir);
+  const resolvedVault = expandedVault ? path.resolve(expandedVault) : '';
   const data = {
     token,
     vaultDir: resolvedVault,

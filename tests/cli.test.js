@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseCliArgs, loadConfig } from '../src/config.js';
+import { parseCliArgs, loadConfig, expandHome } from '../src/config.js';
 import { runInit } from '../src/cli/init.js';
 import { runDoctor } from '../src/cli/doctor.js';
 import { createBridgePool } from '../src/bridge/bridge-pool.js';
@@ -19,6 +19,8 @@ test('parseCliArgs parses commands, flags, and equals syntax', () => {
   assert.equal(parsed.flags.vault, '/tmp/vault');
   assert.equal(parsed.flags.yes, true);
   assert.equal(parsed.flags['zhihu-port'], '18001');
+  assert.equal(expandHome('~/Obsidian'), path.join(os.homedir(), 'Obsidian'));
+  assert.equal(expandHome('~'), os.homedir());
 });
 
 test('runInit creates 0600 config file and runDoctor detects live bridge pool', async () => {

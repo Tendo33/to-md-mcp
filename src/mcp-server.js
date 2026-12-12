@@ -4,7 +4,7 @@
  */
 
 import readline from 'node:readline';
-import { SOURCES } from './config.js';
+import { SOURCES, expandHome } from './config.js';
 import { classifyTarget } from './router.js';
 import {
   estimateMarkdownStats,
@@ -257,7 +257,7 @@ function extractBridgeOptions(source, args = {}) {
 
 function resolveOutputDir(config, source, explicitDir) {
   if (explicitDir && typeof explicitDir === 'string' && explicitDir.trim()) {
-    return explicitDir.trim();
+    return expandHome(explicitDir);
   }
   const srcCfg = config.sources[source];
   if (srcCfg?.vaultDir) {
@@ -269,18 +269,25 @@ function resolveOutputDir(config, source, explicitDir) {
   return '';
 }
 
-async function persistExportResult({ result, outputDir, source, config, overwrite = true }) {
+async function persistExportResult({ result, outputDir, source, config, overwrite = true, imageDir }) {
   if (!outputDir) {
     throw new Error(
       'output_dir is required because TO_MD_VAULT_DIR is not configured. Pass output_dir or run `npx to-md-mcp init`.',
     );
   }
-  if (Array.isArray(result.files) && result.files.length > 0) {
+  // zhihu-md RPC returns `splitFiles` + `folderName`, while vault_save push uses `files` + `subdir`
+  const splitFiles = Array.isArray(result.splitFiles) && result.splitFiles.length > 0
+    ? result.splitFiles
+    : Array.isArray(result.files) && result.files.length > 0
+      ? result.files
+      : null;
+
+  if (splitFiles) {
     const saved = await saveSplitFilesToDisk({
       outputDir,
       subdir: result.subdir || result.folderName || '',
-      files: result.files,
-      imageDir: result.imageDir || 'images',
+      files: splitFiles,
+      imageDir: imageDir || result.imageDir || 'images',
       overwrite,
     });
     return {
@@ -299,7 +306,7 @@ async function persistExportResult({ result, outputDir, source, config, overwrit
     filename: result.filename || `${config.sources[source]?.fallbackStem || 'document'}.md`,
     content: String(result.content ?? result.markdown ?? ''),
     images: Array.isArray(result.images) ? result.images : [],
-    imageDir: result.imageDir || 'images',
+    imageDir: imageDir || result.imageDir || 'images',
     overwrite,
     fallbackStem: config.sources[source]?.fallbackStem || 'document',
   });
@@ -644,6 +651,7 @@ export function createMcpServer({
 
   function startStdio({ input = process.stdin, output = process.stdout } = {}) {
     const rl = readline.createInterface({ input, crlfDelay: Infinity });
+    const inFlight = new Set();
     rl.on('line', (line) => {
       const trimmed = line.trim();
       if (!trimmed) return;
@@ -658,13 +666,22 @@ export function createMcpServer({
         }) + '\n');
         return;
       }
-      handleJsonRpc(parsed).then((reply) => {
-        if (reply !== null) {
-          output.write(JSON.stringify(reply) + '\n');
-        }
-      });
+      const task = handleJsonRpc(parsed)
+        .then((reply) => {
+          if (reply !== null) {
+            output.write(JSON.stringify(reply) + '\n');
+          }
+        })
+        .finally(() => {
+          inFlight.delete(task);
+        });
+      inFlight.add(task);
     });
-    return rl;
+    return {
+      rl,
+      close: () => rl.close(),
+      whenIdle: () => Promise.allSettled([...inFlight]),
+    };
   }
 
   return {

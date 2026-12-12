@@ -66,8 +66,8 @@ test('routes save_url, read_url, save_active_tab, and batch_save using exact ext
       activeSource: 'journal',
       handlers: {
         zhihu: (_m, params) => ({
-          subdir: 'MyFav',
-          files: [
+          folderName: 'MyFav',
+          splitFiles: [
             { filename: 'INDEX.md', content: '# Index' },
             { filename: '01.md', content: `# From ${params.url}` },
           ],

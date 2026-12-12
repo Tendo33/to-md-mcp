@@ -73,16 +73,18 @@ async function main() {
   await bridgePool.startAll();
 
   const mcp = createMcpServer({ bridgePool, config });
-  const rl = mcp.startStdio();
+  const stdio = mcp.startStdio();
 
   const cleanup = async () => {
-    rl.close();
+    stdio.close();
+    await stdio.whenIdle();
     await bridgePool.stopAll();
     process.exit(0);
   };
   process.once('SIGINT', cleanup);
   process.once('SIGTERM', cleanup);
-  rl.once('close', async () => {
+  stdio.rl.once('close', async () => {
+    await stdio.whenIdle();
     await bridgePool.stopAll();
   });
 }

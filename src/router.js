@@ -6,7 +6,7 @@
 
 const ARXIV_MODERN_ID_RE = /^(?:arxiv:)?(\d{4}\.\d{4,5}(?:v\d+)?)$/i;
 const ARXIV_LEGACY_ID_RE = /^(?:arxiv:)?([a-z-]+(?:\.[a-z-]+)?\/\d{7}(?:v\d+)?)$/i;
-const ARXIV_URL_ID_RE = /\/(?:abs|pdf|html|e-print|src)\/([a-z-]+(?:\.[a-z-]+)?\/\d{7}|\d{4}\.\d{4,5})(?:v\d+)?/i;
+const ARXIV_URL_ID_RE = /\/(?:abs|pdf|html|e-print|src)\/((?:[a-z-]+(?:\.[a-z-]+)?\/\d{7}|\d{4}\.\d{4,5})(?:v\d+)?)(?:\.pdf)?/i;
 
 const PMCID_RE = /^(PMC\d+)$/i;
 const PMID_PREFIX_RE = /^PMID[:\s]*(\d{5,9})$/i;

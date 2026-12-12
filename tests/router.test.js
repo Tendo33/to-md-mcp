@@ -24,7 +24,7 @@ test('classifies arXiv URLs and bare IDs (modern, legacy, prefixed)', () => {
   assert.equal(classifyTarget('hep-th/9901001').source, 'arxiv');
   assert.equal(classifyTarget('https://arxiv.org/pdf/2301.07041.pdf').id, '2301.07041');
   assert.equal(classifyTarget('https://ar5iv.labs.arxiv.org/html/1706.03762').source, 'arxiv');
-  assert.equal(extractArxivId('https://arxiv.org/html/2401.12345v1'), '2401.12345');
+  assert.equal(extractArxivId('https://arxiv.org/html/2401.12345v1'), '2401.12345v1');
 });
 
 test('classifies journal DOIs, PMCIDs, PMIDs, and publisher URLs', () => {
