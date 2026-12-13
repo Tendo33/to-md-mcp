@@ -417,6 +417,79 @@ test('closes Codex P0/P1 invariants: variant cache isolation, immutable snapshot
     const searchRes = await mcp.executeTool('search_document', { doc_id: eqRes.snapshotId, query: 'equivalence' });
     assert.equal(searchRes.hitCount, 1);
     assert.equal(searchRes.hits[0].sectionTitle, 'Formula');
+
+    // 10. Round 7 audit invariants:
+    // 10a. Identical-body docs A and B never overwrite each other's snapshot metadata
+    const snapCache = createSnapshotCache({ persist: false });
+    const sA = snapCache.put({ key: 'docA', url: 'https://example.com/a', source: 'journal', markdown: '# Same\n\nBody.' });
+    const sB = snapCache.put({ key: 'docB', url: 'https://example.com/b', source: 'journal', markdown: '# Same\n\nBody.' });
+    assert.notEqual(sA.snapshotId, sB.snapshotId);
+    assert.equal(snapCache.getByKey('docA').url, 'https://example.com/a');
+    assert.equal(snapCache.getByKey('docB').url, 'https://example.com/b');
+
+    // 10b. Reading historical snapshot via getByDocId does NOT roll back latest version pointer
+    const v1 = snapCache.put({ key: 'docVer', url: 'https://example.com/v', source: 'arxiv', markdown: '# V1\n\nOld.' });
+    const v2 = snapCache.put({ key: 'docVer', url: 'https://example.com/v', source: 'arxiv', markdown: '# V2\n\nNew.' });
+    assert.equal(snapCache.getByDocId(v1.snapshotId).snapshotId, v1.snapshotId);
+    assert.equal(snapCache.getByKey('docVer').snapshotId, v2.snapshotId);
+
+    // 10c. BM25 duplicate paragraphs receive distinct monotonic cursors
+    const dupMd = '# Sec\n\nRepeated paragraph.\n\nMiddle line.\n\nRepeated paragraph.\n';
+    const dupIdx = indexMarkdownDocument(dupMd);
+    const dupHits = searchDocumentChunks(dupMd, dupIdx, { query: 'Repeated paragraph' });
+    assert.equal(dupHits.length, 2);
+    assert.ok(dupHits[1].cursor > dupHits[0].cursor, `expected distinct cursors, got ${dupHits[0].cursor} and ${dupHits[1].cursor}`);
+
+    // 10d. Canonical section ID takes precedence over a heading literally titled "sec-2"
+    const shadowMd = '# sec-2\n\nFirst body.\n\n# Real Second\n\nSecond body.\n';
+    const shadowIdx = indexMarkdownDocument(shadowMd);
+    const exactSec2 = extractSectionMarkdown(shadowMd, shadowIdx, { sectionId: 'sec-2', exactIdOnly: true });
+    assert.match(exactSec2.markdown, /Second body/);
+
+    // 10e. allow_abstract: false rejects bodyless JATS abstract instead of silently returning it
+    const bodylessFetch = async () => ({
+      ok: true,
+      status: 200,
+      headers: new Map(),
+      text: async () => '<article><front><article-meta><title-group><article-title>Only Abs</article-title></title-group><abstract><p>Abstract text.</p></abstract></article-meta></front></article>',
+    });
+    const mcpStrict = createMcpServer({
+      bridgePool: { getBridge: () => null, getStatus: () => ({}), findActiveTabSource: async () => null },
+      config: loadConfig({ flags: { config: path.join(tmp, 'none.json'), 'cache-dir': path.join(tmp, 'cache-strict') }, env: {} }),
+      fetchImpl: bodylessFetch,
+    });
+    await assert.rejects(
+      () => mcpStrict.executeTool('read_url', { url: 'PMC1234567', allow_abstract: false }),
+      /allow_abstract is false/i,
+    );
+
+    // 10f. get_equation rejects conflicting equation_id + equation_index
+    const twoEqRes = await mcp.executeTool('convert_offline', {
+      format: 'html',
+      content: '<article><h1>Math</h1><math display="block"><annotation encoding="application/x-tex">a=1</annotation></math><math display="block"><annotation encoding="application/x-tex">b=2</annotation></math></article>',
+    });
+    await assert.rejects(
+      () => mcp.executeTool('get_equation', { doc_id: twoEqRes.snapshotId, equation_id: 'eq-2', equation_index: 1 }),
+      /Conflicting equation_id/i,
+    );
+
+    // 10g. Two standbys racing on owner failover: loser attaches to winner and succeeds (never unreachable)
+    const ipcFile3 = path.join(tmp, 'daemon-race.json');
+    const ipcCfg3 = loadConfig({
+      flags: { config: path.join(tmp, 'none.json'), 'zhihu-port': '0', 'arxiv-port': '0', 'journal-port': '0', 'ipc-file': ipcFile3 },
+      env: {},
+    });
+    const p0 = await acquireSharedBridgePool({ config: ipcCfg3, ipcFile: ipcFile3, allowProxy: true, autoPromote: true });
+    const s1 = await acquireSharedBridgePool({ config: ipcCfg3, ipcFile: ipcFile3, allowProxy: true, autoPromote: true });
+    const s2 = await acquireSharedBridgePool({ config: ipcCfg3, ipcFile: ipcFile3, allowProxy: true, autoPromote: true });
+    await p0.stopAll();
+    const [st1, st2] = await Promise.all([s1.getStatusAsync(), s2.getStatusAsync()]);
+    assert.equal(Boolean(st1.sharedDaemon?.unreachable), false);
+    assert.equal(Boolean(st2.sharedDaemon?.unreachable), false);
+    assert.equal(st1.listeningCount, 3);
+    assert.equal(st2.listeningCount, 3);
+    await s1.stopAll();
+    await s2.stopAll();
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }

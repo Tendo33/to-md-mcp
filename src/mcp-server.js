@@ -232,7 +232,7 @@ export const MCP_TOOLS = [
         url: { type: 'string' },
         source: { type: 'string', enum: ['zhihu', 'arxiv', 'journal'] },
         equation_id: { type: 'string', description: 'Equation ID such as "eq-1"' },
-        equation_index: { type: 'integer', description: '1-based equation index' },
+        equation_index: { type: 'integer', minimum: 1, description: '1-based equation index' },
         query: { type: 'string', description: 'Optional substring filter inside LaTeX formula' },
         allow_abstract: { type: 'boolean' },
         cache_policy: { type: 'string', enum: ['prefer_cache', 'refresh', 'cache_only'] },
@@ -626,9 +626,20 @@ export function createMcpServer({
     }
 
     if (candidates.length > 0) {
-      candidates.sort((a, b) => b.score - a.score);
-      const best = candidates[0];
-      return { ...best.result, attempts };
+      const disallowAbstract = args.allow_abstract === false;
+      const eligible = disallowAbstract
+        ? candidates.filter((c) => !c.quality?.abstractOnly)
+        : candidates;
+      if (eligible.length > 0) {
+        eligible.sort((a, b) => b.score - a.score);
+        const best = eligible[0];
+        return { ...best.result, attempts };
+      }
+      const routes = candidates.map((c) => c.quality?.route || c.result?.mode || 'unknown').join(', ');
+      throw new Error(
+        `Full text unavailable for "${target.raw}" (only abstract-only sources succeeded: ${routes}), `
+        + 'and allow_abstract is false. Retry with allow_abstract: true or open the full text in the browser extension.',
+      );
     }
 
     if (extErr && offlineErr) {
@@ -839,7 +850,15 @@ export function createMcpServer({
       if (args.table_id || args.table_index != null) {
         const wantedId = args.table_id ? String(args.table_id).trim().toLowerCase() : null;
         const wantedIdx = args.table_index != null ? Number(args.table_index) : null;
-        const match = tables.find((t) => (wantedId && t.id.toLowerCase() === wantedId) || (wantedIdx && t.index === wantedIdx));
+        if (wantedIdx !== null && (!Number.isInteger(wantedIdx) || wantedIdx < 1)) {
+          throw new Error(`table_index must be a positive integer (got ${args.table_index}).`);
+        }
+        const byId = wantedId ? tables.find((t) => t.id.toLowerCase() === wantedId) : null;
+        const byIdx = wantedIdx !== null ? tables.find((t) => t.index === wantedIdx) : null;
+        if (wantedId && wantedIdx !== null && (!byId || !byIdx || byId.id !== byIdx.id)) {
+          throw new Error(`Conflicting table_id ("${args.table_id}") and table_index (${args.table_index}). Pass only one.`);
+        }
+        const match = byId || byIdx;
         if (!match) {
           throw new Error(`Table not found in ${entry.docId}. Total tables: ${tables.length}`);
         }
@@ -893,7 +912,15 @@ export function createMcpServer({
       if (args.equation_id || args.equation_index != null) {
         const wantedId = args.equation_id ? String(args.equation_id).trim().toLowerCase() : null;
         const wantedIdx = args.equation_index != null ? Number(args.equation_index) : null;
-        const match = equations.find((e) => (wantedId && e.id.toLowerCase() === wantedId) || (wantedIdx && e.index === wantedIdx));
+        if (wantedIdx !== null && (!Number.isInteger(wantedIdx) || wantedIdx < 1)) {
+          throw new Error(`equation_index must be a positive integer (got ${args.equation_index}).`);
+        }
+        const byId = wantedId ? equations.find((e) => e.id.toLowerCase() === wantedId) : null;
+        const byIdx = wantedIdx !== null ? equations.find((e) => e.index === wantedIdx) : null;
+        if (wantedId && wantedIdx !== null && (!byId || !byIdx || byId.id !== byIdx.id)) {
+          throw new Error(`Conflicting equation_id ("${args.equation_id}") and equation_index (${args.equation_index}). Pass only one.`);
+        }
+        const match = byId || byIdx;
         if (!match) {
           throw new Error(`Equation not found in ${entry.snapshotId}. Total equations: ${equations.length}`);
         }
@@ -1339,6 +1366,7 @@ export function createMcpServer({
           const extracted = extractSectionMarkdown(entry.markdown, entry.index, {
             sectionId: secMatch[2],
             includeSubsections: true,
+            exactIdOnly: true,
           });
           if (!extracted) {
             return {

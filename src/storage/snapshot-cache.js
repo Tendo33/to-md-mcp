@@ -67,13 +67,15 @@ export function createSnapshotCache({
     return now - entry.fetchedAt <= ttlMs;
   }
 
-  function touchMemory(entry) {
+  function touchMemory(entry, { updateLatest = false } = {}) {
     const sid = entry?.snapshotId || entry?.docId;
     if (!sid) return;
     bySnapshotId.delete(sid);
     bySnapshotId.set(sid, entry);
-    if (entry.variantKey) variantToSnapshotId.set(entry.variantKey, sid);
-    if (entry.key) variantToSnapshotId.set(entry.key, sid);
+    if (updateLatest) {
+      if (entry.variantKey) variantToSnapshotId.set(entry.variantKey, sid);
+      if (entry.key) variantToSnapshotId.set(entry.key, sid);
+    }
     while (bySnapshotId.size > maxEntries) {
       const oldestId = bySnapshotId.keys().next().value;
       const oldest = bySnapshotId.get(oldestId);
@@ -144,7 +146,7 @@ export function createSnapshotCache({
     }
     loaded.sort((a, b) => (a.fetchedAt || 0) - (b.fetchedAt || 0));
     for (const entry of loaded.slice(-maxEntries)) {
-      touchMemory(entry);
+      touchMemory(entry, { updateLatest: true });
     }
   }
 
@@ -188,7 +190,14 @@ export function createSnapshotCache({
     const canonicalKey = String(key || url || title || crypto.randomBytes(8).toString('hex'));
     const effectiveVariantKey = String(variantKey || canonicalKey);
     const documentId = computeDocId(canonicalKey);
-    const snapshotId = computeSnapshotId(markdown);
+    const effectiveUrl = url || canonicalKey;
+    const snapshotId = computeSnapshotId(markdown, {
+      key: canonicalKey,
+      source,
+      url: effectiveUrl,
+      route: quality?.route || '',
+      abstractOnly: Boolean(quality?.abstractOnly),
+    });
     const index = indexMarkdownDocument(markdown, { structuredReferences });
     const entry = {
       snapshotId,
@@ -197,7 +206,7 @@ export function createSnapshotCache({
       documentId,
       key: canonicalKey,
       variantKey: effectiveVariantKey,
-      url: url || canonicalKey,
+      url: effectiveUrl,
       source,
       mode,
       title: title || index.frontMatter.title || index.sections[0]?.title || '',
@@ -208,7 +217,7 @@ export function createSnapshotCache({
       index,
       fetchedAt: Date.now(),
     };
-    touchMemory(entry);
+    touchMemory(entry, { updateLatest: true });
     if (persist && cacheDir) {
       try {
         atomicWriteJson(entryFilePath(snapshotId), entry);

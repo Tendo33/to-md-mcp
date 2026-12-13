@@ -61,6 +61,7 @@ async function withElectionLock(ipcFile, fn) {
   fs.mkdirSync(path.dirname(lockPath), { recursive: true });
 
   let fd = null;
+  let lastLockErr = null;
   const deadline = Date.now() + 4000;
   while (Date.now() < deadline) {
     try {
@@ -68,7 +69,10 @@ async function withElectionLock(ipcFile, fn) {
       fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, ts: Date.now() }));
       break;
     } catch (err) {
-      if (err?.code !== 'EEXIST') break;
+      if (err?.code !== 'EEXIST') {
+        lastLockErr = err;
+        break;
+      }
       try {
         const st = fs.statSync(lockPath);
         if (Date.now() - st.mtimeMs > LOCK_STALE_MS) {
@@ -82,13 +86,21 @@ async function withElectionLock(ipcFile, fn) {
     }
   }
 
+  if (fd === null) {
+    const err = new Error(
+      lastLockErr
+        ? `Failed to acquire broker election lock: ${lastLockErr.message}`
+        : 'Timed out waiting for broker election lock',
+    );
+    err.code = 'ELOCKTIMEOUT';
+    throw err;
+  }
+
   try {
     return await fn();
   } finally {
-    if (fd !== null) {
-      try { fs.closeSync(fd); } catch { /* ignore */ }
-      try { fs.unlinkSync(lockPath); } catch { /* ignore */ }
-    }
+    try { fs.closeSync(fd); } catch { /* ignore */ }
+    try { fs.unlinkSync(lockPath); } catch { /* ignore */ }
   }
 }
 
@@ -156,8 +168,15 @@ function readJsonBody(req, maxBytes = 20 * 1024 * 1024) {
   });
 }
 
+function canonicalJson(val) {
+  if (val === null || typeof val !== 'object') return JSON.stringify(val);
+  if (Array.isArray(val)) return `[${val.map(canonicalJson).join(',')}]`;
+  const keys = Object.keys(val).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(val[k])}`).join(',')}}`;
+}
+
 function stableRpcKey(source, method, params) {
-  return `${source}:${method}:${JSON.stringify(params || {})}`;
+  return `${source}:${method}:${canonicalJson(params || {})}`;
 }
 
 /**
@@ -368,18 +387,24 @@ export function createProxyBridgePool({
     if (promotedPool) return true;
     if (promotingPromise) return promotingPromise;
     promotingPromise = withElectionLock(ipcFile, async () => {
-      // Another sibling might have won promotion while we waited on the lock
+      // Another sibling might have won promotion while we waited on the lock — attach to it and signal recovery!
       const live = await probeLiveIpcDaemon({ config, ipcFile });
       if (live) {
         currentInfo = live.info;
         cachedStatus = live.status;
-        return false;
+        return true;
       }
       const pool = createBridgePool({ config, logger });
       const bound = await pool.startAll();
       const listeningCount = SOURCES.filter((id) => bound[id]?.ok).length;
       if (listeningCount === 0) {
         await pool.stopAll();
+        const liveAfterRace = await probeLiveIpcDaemon({ config, ipcFile });
+        if (liveAfterRace) {
+          currentInfo = liveAfterRace.info;
+          cachedStatus = liveAfterRace.status;
+          return true;
+        }
         return false;
       }
       const ipcHost = await startIpcHost({ bridgePool: pool, config, ipcFile, logger });
@@ -403,6 +428,17 @@ export function createProxyBridgePool({
       cachedStatus = promotedPool.getStatus();
       logger.info(`Promoted to shared to-md-mcp owner daemon (pid ${process.pid}) after previous owner exited`);
       return true;
+    }).catch(async (err) => {
+      // If lock acquisition timed out while another sibling was promoting, re-probe once before failing
+      if (err?.code === 'ELOCKTIMEOUT') {
+        const live = await probeLiveIpcDaemon({ config, ipcFile });
+        if (live) {
+          currentInfo = live.info;
+          cachedStatus = live.status;
+          return true;
+        }
+      }
+      return false;
     }).finally(() => {
       promotingPromise = null;
     });
@@ -473,9 +509,15 @@ export function createProxyBridgePool({
   for (const id of SOURCES) {
     proxyBridges.set(id, {
       isConnected() {
+        if (promotedPool) {
+          return Boolean(promotedPool.getBridge(id)?.isConnected());
+        }
         return Boolean(cachedStatus?.bridges?.[id]?.connected);
       },
       async checkConnected() {
+        if (promotedPool) {
+          return Boolean(promotedPool.getBridge(id)?.isConnected());
+        }
         await refreshStatus();
         return Boolean(cachedStatus?.bridges?.[id]?.connected);
       },
@@ -489,6 +531,14 @@ export function createProxyBridgePool({
         return res.result;
       },
       getStatus() {
+        if (promotedPool) {
+          return promotedPool.getBridge(id)?.getStatus() || {
+            source: id,
+            listening: false,
+            connected: false,
+            proxied: false,
+          };
+        }
         return cachedStatus?.bridges?.[id] || {
           source: id,
           listening: false,
@@ -528,6 +578,7 @@ export function createProxyBridgePool({
       };
     },
     getStatus() {
+      if (promotedPool) return promotedPool.getStatus();
       const base = cachedStatus || emptyDisconnectedStatus(config, currentInfo.pid, currentInfo.port);
       return {
         ...base,
@@ -615,12 +666,30 @@ export async function acquireSharedBridgePool({
 
     const originalStopAll = pool.stopAll.bind(pool);
     const originalGetStatus = pool.getStatus.bind(pool);
+    const originalGetBridge = pool.getBridge.bind(pool);
+    const coalescedBridges = new Map();
+    for (const id of SOURCES) {
+      const rawBridge = originalGetBridge(id);
+      if (rawBridge) {
+        coalescedBridges.set(id, {
+          ...rawBridge,
+          isConnected: () => rawBridge.isConnected(),
+          getStatus: () => rawBridge.getStatus(),
+          call: (method, params = {}, timeoutMs = config.requestTimeoutMs) => (
+            ipcHost.executeCoalescedRpc(id, method, params, timeoutMs)
+          ),
+        });
+      }
+    }
     return {
       ...pool,
       isProxy: false,
       ownerPid: process.pid,
       bound,
       ipcHost,
+      getBridge(sourceId) {
+        return coalescedBridges.get(sourceId) || originalGetBridge(sourceId);
+      },
       getStatus() {
         return {
           ...originalGetStatus(),
@@ -632,5 +701,21 @@ export async function acquireSharedBridgePool({
         await originalStopAll();
       },
     };
+  }).catch(async (err) => {
+    if (err?.code === 'ELOCKTIMEOUT' && allowProxy) {
+      const live = await probeLiveIpcDaemon({ config, ipcFile });
+      if (live) {
+        logger.info(`Election lock contention resolved; attached to live daemon (pid ${live.info.pid})`);
+        return createProxyBridgePool({
+          info: live.info,
+          initialStatus: live.status,
+          config,
+          ipcFile,
+          autoPromote,
+          logger,
+        });
+      }
+    }
+    throw err;
   });
 }

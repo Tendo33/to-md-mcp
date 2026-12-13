@@ -23,12 +23,25 @@ export function computeDocId(key) {
 }
 
 /**
- * Compute an immutable content-addressed snapshot ID from Markdown content + quality state.
+ * Compute an immutable content-addressed snapshot ID from Markdown content + canonical
+ * document identity metadata so identical-body documents from different targets never collide.
  * @param {string} markdown
+ * @param {{ key?: string, source?: string, url?: string, route?: string, abstractOnly?: boolean } | null} [identity]
  */
-export function computeSnapshotId(markdown) {
-  const hash = crypto.createHash('sha256').update(String(markdown ?? '')).digest('hex').slice(0, 12);
-  return `snap_${hash}`;
+export function computeSnapshotId(markdown, identity = null) {
+  const hash = crypto.createHash('sha256');
+  if (identity && typeof identity === 'object') {
+    hash.update(JSON.stringify({
+      key: String(identity.key || ''),
+      source: String(identity.source || ''),
+      url: String(identity.url || ''),
+      route: String(identity.route || ''),
+      abstractOnly: Boolean(identity.abstractOnly),
+    }));
+    hash.update('\0');
+  }
+  hash.update(String(markdown ?? ''));
+  return `snap_${hash.digest('hex').slice(0, 12)}`;
 }
 
 function splitFrontMatter(markdown) {
@@ -383,6 +396,7 @@ export function extractSectionMarkdown(markdown, index, {
   includeSubsections = true,
   maxTokens = null,
   cursor = 0,
+  exactIdOnly = false,
 } = {}) {
   const sections = index?.sections || [];
   if (sections.length === 0) return null;
@@ -390,7 +404,11 @@ export function extractSectionMarkdown(markdown, index, {
   let targetIdx = -1;
   if (sectionId) {
     const wanted = String(sectionId).trim().toLowerCase();
-    targetIdx = sections.findIndex((s) => s.id.toLowerCase() === wanted || s.slug === wanted || String(s.index) === wanted);
+    // Always prefer exact canonical section ID first so a heading titled "sec-2" cannot shadow section #2
+    targetIdx = sections.findIndex((s) => s.id.toLowerCase() === wanted);
+    if (targetIdx === -1 && !exactIdOnly) {
+      targetIdx = sections.findIndex((s) => s.slug === wanted || String(s.index) === wanted);
+    }
   }
   if (targetIdx === -1 && heading) {
     const q = String(heading).trim().toLowerCase();
@@ -520,15 +538,19 @@ export function searchDocumentChunks(markdown, index, {
   for (const sec of sections) {
     const secLines = lines.slice(sec.startLine, sec.endLine + 1);
     const fullSecText = secLines.join('\n').trim();
-    // Split section into paragraph/fenced blocks while tracking exact line & char offsets
+    // Split section into paragraph/fenced blocks while tracking exact monotonic char offsets
     let blockStart = 0;
+    let searchFrom = 0;
     let inFence = false;
     let fenceChar = '';
+    let fenceLen = 0;
     const flushBlock = (endIdx) => {
       if (endIdx < blockStart) return;
       const chunkText = secLines.slice(blockStart, endIdx + 1).join('\n').trim();
       if (!chunkText) return;
-      const cursorPos = Math.max(0, fullSecText.indexOf(chunkText));
+      const foundAt = fullSecText.indexOf(chunkText, searchFrom);
+      const cursorPos = foundAt >= 0 ? foundAt : Math.max(0, fullSecText.indexOf(chunkText));
+      if (foundAt >= 0) searchFrom = foundAt + chunkText.length;
       const tokens = tokenizeForSearch(chunkText);
       if (tokens.length === 0) return;
       const tf = new Map();
@@ -549,10 +571,12 @@ export function searchDocumentChunks(markdown, index, {
       const line = secLines[i];
       const fm = line.match(/^\s*(`{3,}|~{3,})/);
       if (fm) {
+        const marker = fm[1];
         if (!inFence) {
           inFence = true;
-          fenceChar = fm[1][0];
-        } else if (fm[1][0] === fenceChar) {
+          fenceChar = marker[0];
+          fenceLen = marker.length;
+        } else if (marker[0] === fenceChar && marker.length >= fenceLen) {
           inFence = false;
         }
         continue;
