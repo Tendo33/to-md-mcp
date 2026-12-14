@@ -2,6 +2,17 @@
 
 All notable changes to `to-md-mcp` are documented in this file.
 
+## [0.2.0] - 2026-12-14
+
+### Added
+- **Progressive Reading & In-Document Search (12 MCP Tools)**: Added `inspect_document`, `read_section` (with resumable `cursor`/`nextCursor`/`hasMore`), `get_table`, `list_references`, zero-dependency bilingual EN/CJK BM25 `search_document`, and `get_equation`, plus MCP Resources (`tomd://doc/<snapshotId>` and `tomd://doc/<snapshotId>/section/<sectionId>`).
+- **Resilient Multi-Client Shared Broker**: Loopback HTTP IPC daemon with atomic lock-file election, owner-side per-source RPC serialization & inflight coalescing, automatic Broker failover promotion (`autoPromote`), and live promoted-bridge delegation.
+- **Quality-Driven Acquisition Engine & Immutable Snapshots**: Unified `QualityReport` (`scoreQualityReport` + `attempts[]`) cascading between browser extensions and offline full-text mirrors, content+identity-addressed `snapshotId` (`snap_...`), variant-aware cache keys, cross-process disk alias lookup, JATS `<back>` references, balanced-parenthesis DOI parsing, and bioRxiv/medRxiv routing.
+
+### Fixed
+- Enforced `allow_abstract: false` across candidate selection and cache hits (rejecting bodyless JATS abstract-only payloads).
+- Prevented historical snapshot reads (`getByDocId`) from rolling back the latest version pointer (`getByKey`), fixed BM25 cursor offsets on duplicate paragraphs, prioritized exact canonical section IDs, and rejected conflicting `equation_id`/`equation_index` or `table_id`/`table_index` parameters.
+
 ## [0.1.0] - 2026-12-11
 
 ### Added
