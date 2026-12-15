@@ -2,6 +2,11 @@
 
 All notable changes to `to-md-mcp` are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Docs and `init` pairing guidance**: README / README_en now list all 12 tools plus the `tomd://` MCP Resources (previously said 6). `init` and the READMEs explain turning on each extension's bridge and pasting the shared token, with a `tokens: { zhihu, arxiv, journal }` fallback for extension builds whose token field is still read-only.
+
 ## [0.2.0] - 2026-12-14
 
 ### Added

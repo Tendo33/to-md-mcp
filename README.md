@@ -19,7 +19,10 @@ npx to-md-mcp init
 
 它会交互式引导你设置默认 Obsidian Vault 目录，生成一枚 32 位 Hex 共享配对 Token，以 `0600` 权限写入 `~/.to-md-mcp.json`，并打印可直接粘贴到 Claude Code / Cursor / Claude Desktop 的 MCP 配置。
 
-将同一枚 Token 粘贴到三款浏览器扩展的「设置 → Agent / MCP 桥接」即可完成配对。
+然后在三款浏览器扩展里分别打开「设置 → Agent / MCP 桥接」，开启本地桥接，把这枚 Token 粘贴进「Pairing Token」输入框，配对就完成了。三款扩展用同一枚 Token，一份配置就能同时接管。
+
+> [!NOTE]
+> 旧版扩展的 Token 输入框是只读的。遇到这种情况，就反过来：把每款扩展里显示的 Token 分别写进 `~/.to-md-mcp.json` 的 `"tokens": { "zhihu": "…", "arxiv": "…", "journal": "…" }`，或者用 `ZHIHU_MD_TOKEN` / `ARXIV_MD_TOKEN` / `JOURNAL_MD_TOKEN` 环境变量单独指定。
 
 ### 2. 在 Claude Code / Cursor / Claude Desktop 中配置
 
@@ -44,7 +47,9 @@ npx to-md-mcp init
 
 ---
 
-## 暴露的 6 个统一 MCP 工具
+## 暴露的 12 个统一 MCP 工具
+
+**抓取与保存**
 
 | 工具 | 说明 |
 | :--- | :--- |
@@ -54,6 +59,19 @@ npx to-md-mcp init
 | `batch_save` | 接收混合 URL / ID 列表，按源自动路由批量落盘并汇总结果 |
 | `convert_offline` | 无浏览器、无网络，将原始 HTML / arXiv HTML / JATS XML 直接转为 Markdown |
 | `bridge_status` | 一键查看三款扩展的连接状态、端口、版本号与 Vault 配置 |
+
+**渐进式阅读**（长论文不用整篇塞进上下文：先看结构，再按需取片段；文档会缓存为不可变快照，可用 `doc_id` 反复读取）
+
+| 工具 | 说明 |
+| :--- | :--- |
+| `inspect_document` | 只返回文档结构：`docId`、质量报告（是否全文、仅摘要、截断与警告）、带 Token 估算的章节大纲、表格摘要、公式与参考文献数量 |
+| `read_section` | 按 `section_id`（如 `sec-2`）或标题片段读取单个章节，可设 Token 上限，用 `cursor` 续读 |
+| `get_table` | 提取表格（标题、表头、行与 Markdown）；不指定编号时列出全部表格 |
+| `search_document` | 文档内 BM25 全文检索，支持英文与中文，返回带 `sectionId` 和位置的排序片段，可接着用 `read_section` 精读 |
+| `get_equation` | 提取行间 LaTeX 公式及所在章节；不指定编号时列出或按关键词筛选 |
+| `list_references` | 列出解析后的参考文献（含 DOI、arXiv ID 与链接），支持分页与关键词筛选 |
+
+此外以 MCP Resources 暴露已缓存文档：`tomd://doc/<snapshotId>`（全文）与 `tomd://doc/<snapshotId>/section/<sectionId>`（单章节）。
 
 ---
 

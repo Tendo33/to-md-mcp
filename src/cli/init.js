@@ -100,7 +100,7 @@ export async function runInit({
   const snippet = buildClientSnippet({ vaultDir: resolvedVault, token, useConfigFile: true });
 
   output.write(`\nSaved to-md-mcp config to: ${savedPath} (permissions 0600)\n\n`);
-  output.write('1) Browser Extension Pairing (paste the same token in each extension Settings -> Agent / MCP Bridge):\n');
+  output.write('1) Browser Extension Pairing: in each extension open Settings -> Agent / MCP Bridge, turn on the local bridge, and paste this token into "Pairing Token":\n');
   output.write(`   Pairing Token : ${token}\n`);
   output.write(`   zhihu-md      : ws://127.0.0.1:${data.ports.zhihu}\n`);
   output.write(`   arxiv-md      : ws://127.0.0.1:${data.ports.arxiv}\n`);
@@ -108,6 +108,7 @@ export async function runInit({
   if (resolvedVault) {
     output.write(`   Vault Dir     : ${resolvedVault}\n`);
   }
+  output.write(`   Older extension builds show a read-only token: copy each extension's token into "tokens": { "zhihu", "arxiv", "journal" } in ${savedPath} instead.\n`);
   output.write('\n2) Add this single MCP entry to Claude Code / Cursor / Claude Desktop:\n');
   output.write(JSON.stringify(snippet, null, 2) + '\n\n');
   output.write('3) Tip: Run `npx to-md-mcp doctor` to verify connections, or `npx to-md-mcp daemon` for standalone Vault Save.\n');
