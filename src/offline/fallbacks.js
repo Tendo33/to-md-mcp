@@ -14,7 +14,7 @@ import {
   stripTags,
 } from './markdown-utils.js';
 
-const USER_AGENT = 'to-md-mcp/0.2.0 (+https://github.com/Tendo33/to-md-mcp)';
+const USER_AGENT = 'to-md-mcp/0.2.1 (+https://github.com/Tendo33/to-md-mcp)';
 const MAX_RESPONSE_BYTES = 15 * 1024 * 1024;
 const RETRYABLE_HTTP = new Set([408, 429, 502, 503, 504]);
 

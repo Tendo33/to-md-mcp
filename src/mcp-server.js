@@ -25,7 +25,7 @@ import {
 export const MCP_SPEC_VERSION = '2024-11-05';
 export const SERVER_INFO = Object.freeze({
   name: 'to-md-mcp',
-  version: '0.2.0',
+  version: '0.2.1',
 });
 
 export const MCP_TOOLS = [
