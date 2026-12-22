@@ -107,7 +107,7 @@ export function resolveSafeSubdir(rootDir, subdir = '') {
 function safeMarkdownName(filename, fallback = 'document') {
   const base = path.basename(String(filename || `${fallback}.md`));
   const stem = base.replace(/\.md$/i, '');
-  const clean = sanitizeFilenameSegment(stem, 100) || fallback;
+  const clean = sanitizeFilenameSegment(stem, 150) || fallback;
   return `${clean}.md`;
 }
 
@@ -130,13 +130,14 @@ async function writeFileAtomic(targetPath, data, encoding) {
   }
 }
 
-async function writeUniqueOrOverwrite(dir, filename, data, encoding, overwrite) {
+/** `render(stem)` builds the content for the name the file ends up with. */
+async function writeUniqueOrOverwrite(dir, filename, render, encoding, overwrite) {
   if (overwrite) {
     const target = path.join(dir, filename);
     if (!target.startsWith(dir + path.sep) && target !== dir) {
       throw new Error('Refusing to write outside output_dir');
     }
-    await writeFileAtomic(target, data, encoding);
+    await writeFileAtomic(target, render(path.basename(filename, path.extname(filename))), encoding);
     return target;
   }
 
@@ -148,7 +149,7 @@ async function writeUniqueOrOverwrite(dir, filename, data, encoding, overwrite) 
       throw new Error('Refusing to write outside output_dir');
     }
     try {
-      await fs.writeFile(candidate, data, encoding ? { encoding, flag: 'wx' } : { flag: 'wx' });
+      await fs.writeFile(candidate, render(path.basename(candidate, ext)), encoding ? { encoding, flag: 'wx' } : { flag: 'wx' });
       return candidate;
     } catch (err) {
       if (err?.code === 'EEXIST') continue;
@@ -156,12 +157,16 @@ async function writeUniqueOrOverwrite(dir, filename, data, encoding, overwrite) 
     }
   }
   const fallback = path.join(dir, `${stem}_${Date.now()}_${crypto.randomBytes(2).toString('hex')}${ext}`);
-  await fs.writeFile(fallback, data, encoding ? { encoding, flag: 'wx' } : { flag: 'wx' });
+  await fs.writeFile(fallback, render(path.basename(fallback, ext)), encoding ? { encoding, flag: 'wx' } : { flag: 'wx' });
   return fallback;
 }
 
+/** A file name's stem as a folder name that needs no escaping inside a Markdown link */
+const linkSafe = (stem) => stem.normalize('NFC').replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 60) || 'note';
+
 /**
  * Save Markdown content and optional base64 images directly to outputDir.
+ * Images go to `<imageDir>/<note name>/`, because notes share outputDir and figure names such as fig1.png repeat.
  * @param {{
  *   outputDir: string,
  *   filename?: string,
@@ -188,8 +193,15 @@ export async function saveMarkdownToDisk({
   await fs.mkdir(absDir, { recursive: true });
 
   const safeMdName = safeMarkdownName(filename, fallbackStem);
-  const text = String(content ?? '');
-  const markdownPath = await writeUniqueOrOverwrite(absDir, safeMdName, text, 'utf8', overwrite);
+  const source = String(content ?? '');
+  const prefixes = [`](${imageDir}/`, `src="${imageDir}/`];
+  const ownImageDir = Array.isArray(images) && images.length > 0 && prefixes.some((prefix) => source.includes(prefix));
+  const render = (stem) => (ownImageDir
+    ? prefixes.reduce((out, prefix) => out.split(prefix).join(`${prefix}${linkSafe(stem)}/`), source)
+    : source);
+  const markdownPath = await writeUniqueOrOverwrite(absDir, safeMdName, render, 'utf8', overwrite);
+  const stem = path.basename(markdownPath, '.md');
+  const text = render(stem);
   const stats = estimateMarkdownStats(text);
 
   const savedImages = [];
@@ -197,7 +209,7 @@ export async function saveMarkdownToDisk({
 
   if (Array.isArray(images) && images.length > 0) {
     const safeImgDir = normalizeImageDir(imageDir);
-    imageDirPath = path.join(absDir, safeImgDir);
+    imageDirPath = path.join(absDir, safeImgDir, ownImageDir ? linkSafe(stem) : '');
     if (!imageDirPath.startsWith(absDir + path.sep)) {
       throw new Error('Refusing to write images outside output_dir');
     }

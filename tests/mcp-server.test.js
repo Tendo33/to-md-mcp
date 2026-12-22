@@ -139,29 +139,23 @@ test('routes save_url, read_url, save_active_tab, and batch_save using exact ext
 
 test('falls back to offline arXiv & Europe PMC JATS converters when extensions are disconnected', async () => {
   const config = loadConfig({ flags: { config: '/nonexistent/to-md.json' }, env: {} });
+  const page = (body) => new Response(body, { headers: { 'content-type': 'text/html' } });
   const mockFetch = async (url) => {
     if (url.includes('export.arxiv.org')) {
-      return {
-        ok: true,
-        text: async () => `
+      return page(`
           <feed><entry>
+            <id>http://arxiv.org/abs/1706.03762v7</id>
             <title>Attention Is All You Need</title>
             <summary>We propose the Transformer.</summary>
             <published>2017-06-12T00:00:00Z</published>
             <author><name>Ashish Vaswani</name></author>
-          </entry></feed>`,
-      };
+          </entry></feed>`);
     }
     if (url.includes('arxiv.org/html/1706.03762')) {
-      return {
-        ok: true,
-        text: async () => `<html><body><article><h1>Attention Is All You Need</h1><p>Formula: <math><annotation encoding="application/x-tex">E = mc^2</annotation></math></p>${'<p>Body sentence.</p>'.repeat(40)}</article></body></html>`,
-      };
+      return page(`<html><body><article class="ltx_document"><h1 class="ltx_title ltx_title_document">Attention Is All You Need</h1><p>Formula: <math><annotation encoding="application/x-tex">E = mc^2</annotation></math></p>${'<p>Body sentence.</p>'.repeat(40)}</article></body></html>`);
     }
     if (url.includes('europepmc') && url.includes('fullTextXML')) {
-      return {
-        ok: true,
-        text: async () => `
+      return page(`
           <article>
             <front><article-meta>
               <article-id pub-id-type="doi">10.1038/test</article-id>
@@ -172,10 +166,9 @@ test('falls back to offline arXiv & Europe PMC JATS converters when extensions a
               <abstract><p>Short abstract.</p></abstract>
             </article-meta></front>
             <body><sec><title>Intro</title><p>Inline <inline-formula><tex-math>\\alpha + \\beta</tex-math></inline-formula>.</p></sec></body>
-          </article>`,
-      };
+          </article>`);
     }
-    return { ok: false, status: 404, text: async () => '' };
+    return new Response('', { status: 404 });
   };
 
   const mcp = createMcpServer({
@@ -222,33 +215,18 @@ test('falls back to offline arXiv & Europe PMC JATS converters when extensions a
 test('batch_save runs concurrently while preserving order and retrying transient 503', async () => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'to-md-batch-'));
   let htmlAttempts = 0;
+  const page = (title) => new Response(`<article class="ltx_document"><h1 class="ltx_title ltx_title_document">${title}</h1><p>${'Long paper content. '.repeat(35)}</p></article>`, { headers: { 'content-type': 'text/html' } });
   const mockFetch = async (url) => {
     if (url.includes('export.arxiv.org')) {
-      return {
-        ok: true,
-        status: 200,
-        text: async () => '<feed><entry><title>Retry Paper</title><summary>Abstract</summary><published>2026-01-01</published></entry></feed>',
-      };
+      const id = /id_list=([\d.]+)/.exec(url)[1];
+      return new Response(`<feed><entry><id>http://arxiv.org/abs/${id}</id><title>Retry Paper</title><summary>Abstract</summary><published>2026-01-01T00:00:00Z</published></entry></feed>`);
     }
     if (url.includes('arxiv.org/html/2401.00001')) {
       htmlAttempts += 1;
-      if (htmlAttempts === 1) {
-        return { ok: false, status: 503, text: async () => 'Busy' };
-      }
-      return {
-        ok: true,
-        status: 200,
-        text: async () => `<article><h1>Paper 1</h1><p>${'Long paper content. '.repeat(35)}</p></article>`,
-      };
+      return htmlAttempts === 1 ? new Response('Busy', { status: 503 }) : page('Paper 1');
     }
-    if (url.includes('arxiv.org/html/2401.00002')) {
-      return {
-        ok: true,
-        status: 200,
-        text: async () => `<article><h1>Paper 2</h1><p>${'Second paper body. '.repeat(35)}</p></article>`,
-      };
-    }
-    return { ok: false, status: 404, text: async () => 'not found' };
+    if (url.includes('arxiv.org/html/2401.00002')) return page('Paper 2');
+    return new Response('not found', { status: 404 });
   };
 
   try {

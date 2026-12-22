@@ -4,7 +4,7 @@
 
 - **Zero runtime dependencies**: Pure Node.js ≥ 20 standard library (`node:*`), fast cold start for `npx -y to-md-mcp`.
 - **Drop-in compatible with all three browser extensions**: Listens on loopback `127.0.0.1:17389` (Zhihu), `17390` (arXiv), and `17391` (Journal) in a single process, reusing your real browser sessions and domain-specific high-fidelity converters.
-- **Offline open-access fallback**: Works out-of-the-box on public arXiv papers (`1706.03762`) and Europe PMC / Open-Access journals (`PMC...`, `PMID:...`, `DOI`) even when no browser extension is connected.
+- **Offline open-access fallback**: Works out-of-the-box on public arXiv papers (`1706.03762`) and Europe PMC / Open-Access journals (`PMC...`, `PMID:...`, `DOI`) even when no browser extension is connected. Offline conversion runs the extensions' own code, so formulas, images, headings, authors and citations match a browser export.
 - **Direct Obsidian Vault Save**: Save directly to organized vault folders via MCP tools or standalone `to-md-mcp daemon` mode without manual ZIP extraction.
 
 ## Quick Start
@@ -13,7 +13,9 @@
 npx to-md-mcp init
 ```
 
-`init` writes `~/.to-md-mcp.json` (mode `0600`) and prints a shared 32-hex pairing token. In each extension open Settings → Agent / MCP Bridge, turn on the local bridge, and paste that token into **Pairing Token**. With the same token in all three extensions, one config serves them all.
+`init` writes `~/.to-md-mcp.json` (mode `0600`) and prints a shared 32-hex pairing token. Start the service (your AI client does this, or run `npx to-md-mcp daemon`), open Settings › Advanced in one extension, turn on the local bridge, and paste that key into **Pairing key**.
+
+In the other two, just turn on the bridge. Each shows a 6-digit code; go back to the connected extension, check the code, and select **Allow**. Older extension builds have no code: paste the same key there.
 
 > [!NOTE]
 > Older extension builds show the token as read-only. In that case go the other way: copy each extension's token into `"tokens": { "zhihu": "…", "arxiv": "…", "journal": "…" }` in `~/.to-md-mcp.json`, or set `ZHIHU_MD_TOKEN` / `ARXIV_MD_TOKEN` / `JOURNAL_MD_TOKEN`.

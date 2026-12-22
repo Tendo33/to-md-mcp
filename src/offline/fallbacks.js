@@ -1,20 +1,20 @@
 /**
- * Offline conversion & fallback fetchers for arXiv and Open-Access Journals.
- * Allows `to-md-mcp` to work out-of-the-box on public arXiv / PMC / Europe PMC papers
- * even when the browser extension is not connected.
+ * Offline conversion and public-source fetchers for arXiv and open-access journals, for when no
+ * browser extension is connected. The conversion itself is the extensions' own code (./cores.js).
  */
 
-import { sanitizeFilenameSegment } from '../storage/file-writer.js';
+import { createRequire } from 'node:module';
 import {
-  buildBibtex,
-  buildFrontMatter,
-  decodeEntities,
-  htmlToMarkdown,
-  jatsXmlToMarkdown,
-  stripTags,
-} from './markdown-utils.js';
+  convertArticleAbstract,
+  convertArxivHtml,
+  convertJats,
+  convertWebHtml,
+  convertZhihuHtml,
+  exportArxivPaper,
+} from './cores.js';
 
-const USER_AGENT = 'to-md-mcp/0.2.1 (+https://github.com/Tendo33/to-md-mcp)';
+const { version } = createRequire(import.meta.url)('../../package.json');
+const USER_AGENT = `to-md-mcp/${version} (+https://github.com/Tendo33/to-md-mcp)`;
 const MAX_RESPONSE_BYTES = 15 * 1024 * 1024;
 const RETRYABLE_HTTP = new Set([408, 429, 502, 503, 504]);
 
@@ -22,7 +22,11 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function fetchText(url, { fetchImpl = fetch, timeoutMs = 20000, maxAttempts = 2 } = {}) {
+/**
+ * GET with timeout, one retry for busy servers and a size limit. Returns the parts of a Response the
+ * conversion code reads; a plain error status is returned, not thrown.
+ */
+async function fetchPage(url, { fetchImpl = fetch, timeoutMs = 20000, maxAttempts = 2 } = {}) {
   let lastError = null;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const controller = new AbortController();
@@ -35,14 +39,11 @@ async function fetchText(url, { fetchImpl = fetch, timeoutMs = 20000, maxAttempt
       });
       if (!res.ok) {
         await res.body?.cancel?.().catch(() => {});
-        const err = new Error(`HTTP ${res.status} fetching ${url}`);
         if (RETRYABLE_HTTP.has(res.status) && attempt < maxAttempts) {
-          lastError = err;
           await delay(300 * attempt);
           continue;
         }
-        err.nonRetryable = true;
-        throw err;
+        return { ok: false, status: res.status, url: res.url || url, headers: res.headers, text: async () => '' };
       }
       const declared = Number(res.headers?.get?.('content-length'));
       if (Number.isFinite(declared) && declared > MAX_RESPONSE_BYTES) {
@@ -57,7 +58,7 @@ async function fetchText(url, { fetchImpl = fetch, timeoutMs = 20000, maxAttempt
         err.nonRetryable = true;
         throw err;
       }
-      return text;
+      return { ok: true, status: res.status ?? 200, url: res.url || url, headers: res.headers, text: async () => text };
     } catch (err) {
       lastError = err;
       if (attempt < maxAttempts && !err?.nonRetryable) {
@@ -72,199 +73,76 @@ async function fetchText(url, { fetchImpl = fetch, timeoutMs = 20000, maxAttempt
   throw lastError || new Error(`Failed fetching ${url}`);
 }
 
-/**
- * Convert raw HTML or JATS XML string directly into Markdown without network calls.
- */
-export function convertOfflineContent({
-  format = 'html',
-  content = '',
-  url = '',
-  title = '',
-  authors = [],
-  year = '',
-  journal = '',
-  doi = '',
-  arxivId = '',
-  pmcid = '',
-  frontMatterStyle = 'standard',
-  customTags = '',
-  includeMetadata = true,
-  appendBibtex = false,
-} = {}) {
-  const raw = String(content ?? '');
-  if (!raw.trim()) {
-    throw new Error('content is required for offline conversion');
-  }
+async function fetchText(url, options) {
+  const res = await fetchPage(url, options);
+  if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${url}`);
+  return res.text();
+}
 
-  let meta = { title, authors, year, journal, doi, arxivId, pmcid };
-  let body = '';
-  let sourceTag = 'web';
-  let hasBody = true;
-  let structuredReferences = null;
+const PARTIAL = {
+  no_body: 'The JATS XML has no <body>; only metadata and abstract were extracted.',
+  abstract_only: 'Open-access full text is unavailable offline; returned Europe PMC metadata and abstract.',
+};
+const partial = (reason) => ({ abstractOnly: true, partial: { reason, message: PARTIAL[reason] } });
+
+const ARXIV_ID_IN_URL = /arxiv(?:\.labs\.arxiv)?\.org\/(?:abs|html|pdf)\/([\w.-]+(?:\/\d{7})?(?:v\d+)?)/i;
+
+/**
+ * Convert HTML or JATS XML the caller already has, without network access.
+ */
+export function convertOfflineContent({ format = '', content = '', ...input } = {}) {
+  const raw = String(content ?? '');
+  if (!raw.trim()) throw new Error('content is required for offline conversion');
+  const { url = '', title = '', authors = [], year = '', journal = '', doi = '', pmcid = '' } = input;
+  const options = {
+    frontMatterStyle: input.frontMatterStyle,
+    customTags: input.customTags,
+    filenameTemplate: input.filenameTemplate,
+    includeImages: input.includeImages,
+    includeMetadata: input.includeMetadata !== false,
+    appendBibtex: Boolean(input.appendBibtex),
+  };
 
   if (format === 'jats_xml' || (!format && /<article\b[^>]*xmlns:xlink|<article-meta>/i.test(raw))) {
-    const parsed = jatsXmlToMarkdown(raw);
-    meta = {
-      title: title || parsed.metadata.title,
-      authors: (Array.isArray(authors) && authors.length > 0) ? authors : parsed.metadata.authors,
-      year: year || parsed.metadata.year,
-      journal: journal || parsed.metadata.journal,
-      doi: doi || parsed.metadata.doi,
-      pmcid: pmcid || parsed.metadata.pmcid,
-      arxivId,
-    };
-    body = parsed.body;
-    hasBody = parsed.hasBody;
-    structuredReferences = parsed.references.length > 0
-      ? parsed.references.map((r, i) => ({
-        index: i + 1,
-        text: r.text,
-        doi: r.doi || null,
-        arxivId: null,
-        url: r.doi ? `https://doi.org/${r.doi}` : null,
-      }))
-      : null;
-    sourceTag = 'journal';
-  } else {
-    const extractedTitle = title
-      || decodeEntities(raw.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '').trim()
-      || stripTags(raw.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || '');
-    meta.title = extractedTitle;
-    body = htmlToMarkdown(raw, { baseUrl: url });
-    sourceTag = format === 'arxiv_html' ? 'arxiv' : format === 'zhihu_html' ? 'zhihu' : 'web';
+    const converted = convertJats({ xml: raw, pmcid, url, options });
+    return { ...converted, mode: 'offline', ...(converted.hasBody ? {} : partial('no_body')) };
   }
-
-  const sections = [];
-  if (includeMetadata) {
-    sections.push(
-      buildFrontMatter({
-        ...meta,
-        source: sourceTag,
-        url,
-        style: frontMatterStyle,
-        customTags,
-      }).trimEnd(),
-    );
+  if (format === 'zhihu_html') {
+    return { ...convertZhihuHtml({ html: raw, url, title, author: String(authors || ''), ...options }), mode: 'offline' };
   }
-  sections.push(body);
-  if (appendBibtex) {
-    sections.push(buildBibtex({ ...meta, url }));
+  if (format === 'arxiv_html') {
+    const arxivId = input.arxivId || ARXIV_ID_IN_URL.exec(url)?.[1] || '';
+    return { ...convertArxivHtml({ html: raw, arxivId, url, title, authors, year, options }), mode: 'offline' };
   }
-
-  const markdown = sections.filter(Boolean).join('\n\n') + '\n';
-  const stem = sanitizeFilenameSegment(meta.title || meta.arxivId || meta.pmcid || 'document', 80) || 'document';
-  return {
-    filename: `${stem}.md`,
-    title: meta.title || stem,
-    content: markdown,
-    metadata: meta,
-    hasBody,
-    ...(hasBody ? {} : {
-      abstractOnly: true,
-      partial: {
-        reason: 'no_body',
-        message: 'JATS XML contains no <body> full text; only abstract/metadata was extracted.',
-      },
-    }),
-    ...(structuredReferences ? { references: structuredReferences } : {}),
-    mode: 'offline',
-  };
+  return { ...convertWebHtml({ html: raw, url, title, authors, year, journal, doi, options }), mode: 'offline' };
 }
 
 /**
- * Fetch and convert a public arXiv paper offline (arXiv HTML -> ar5iv HTML -> Atom metadata).
+ * Fetch and convert a public arXiv paper: official HTML, then ar5iv, then the abstract from the arXiv API.
  */
 export async function fetchArxivOffline(arxivId, options = {}, { fetchImpl = fetch } = {}) {
-  if (!arxivId) {
-    throw new Error('Valid arXiv ID is required for offline arXiv fetch');
-  }
-  const canonicalUrl = `https://arxiv.org/abs/${arxivId}`;
-
-  // 1. Fetch Atom API metadata for reliable title/authors/year/abstract
-  let meta = { title: '', authors: [], year: '', abstract: '' };
+  if (!arxivId) throw new Error('Valid arXiv ID is required for offline arXiv fetch');
+  let paper;
   try {
-    const atom = await fetchText(
-      `https://export.arxiv.org/api/query?id_list=${encodeURIComponent(arxivId)}`,
-      { fetchImpl, timeoutMs: 12000 },
-    );
-    const entry = atom.match(/<entry>([\s\S]*?)<\/entry>/i)?.[1] || '';
-    if (entry) {
-      meta.title = stripTags(entry.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || '');
-      meta.abstract = stripTags(entry.match(/<summary>([\s\S]*?)<\/summary>/i)?.[1] || '');
-      meta.year = entry.match(/<published>(\d{4})-/i)?.[1] || '';
-      const authorRe = /<author>\s*<name>([\s\S]*?)<\/name>/gi;
-      let am;
-      while ((am = authorRe.exec(entry)) !== null) {
-        meta.authors.push(stripTags(am[1]));
-      }
-    }
-  } catch {
-    // Metadata best-effort; HTML may still succeed
+    paper = await exportArxivPaper({ arxivId, options, fetchImpl: (url) => fetchPage(url, { fetchImpl, timeoutMs: 25000 }) });
+  } catch (error) {
+    throw new Error(`Offline arXiv fetch failed for "${arxivId}": ${error.message}. The arxiv-md browser extension can also parse the PDF.`);
   }
-
-  // 2. Try official arXiv HTML, then ar5iv HTML
-  for (const [htmlUrl, routeName] of [
-    [`https://arxiv.org/html/${arxivId}`, 'offline:arxiv_html'],
-    [`https://ar5iv.labs.arxiv.org/html/${arxivId}`, 'offline:ar5iv_html'],
-  ]) {
-    try {
-      const html = await fetchText(htmlUrl, { fetchImpl, timeoutMs: 25000 });
-      if (html && html.length > 500 && !/No HTML available/i.test(html)) {
-        const converted = convertOfflineContent({
-          format: 'arxiv_html',
-          content: html,
-          url: canonicalUrl,
-          arxivId,
-          title: meta.title,
-          authors: meta.authors,
-          year: meta.year,
-          frontMatterStyle: options.frontMatterStyle,
-          customTags: options.customTags,
-          includeMetadata: options.includeMetadata !== false,
-          appendBibtex: Boolean(options.appendBibtex),
-        });
-        converted.sourceRoute = routeName;
-        return converted;
-      }
-    } catch {
-      // Try next mirror
-    }
-  }
-
-  // 3. Fallback to Atom abstract if HTML unavailable
-  if (meta.title || meta.abstract) {
-    const fallbackHtml = `<article><h1>${meta.title || arxivId}</h1><h2>Abstract</h2><p>${meta.abstract}</p></article>`;
-    const converted = convertOfflineContent({
-      format: 'arxiv_html',
-      content: fallbackHtml,
-      url: canonicalUrl,
-      arxivId,
-      title: meta.title,
-      authors: meta.authors,
-      year: meta.year,
-      frontMatterStyle: options.frontMatterStyle,
-      customTags: options.customTags,
-      includeMetadata: options.includeMetadata !== false,
-      appendBibtex: Boolean(options.appendBibtex),
-    });
-    converted.partial = {
-      reason: 'no_html',
-      message: 'arXiv HTML unavailable offline; returned Atom metadata and abstract.',
-    };
-    converted.abstractOnly = true;
-    converted.sourceRoute = 'offline:arxiv_abstract';
-    return converted;
-  }
-
-  throw new Error(
-    `Offline arXiv fetch failed for "${arxivId}". Connect the arxiv-md browser extension for full PDF/HTML export.`,
-  );
+  const abstractOnly = paper.source === 'arxiv-abstract';
+  return {
+    ...paper,
+    mode: 'offline',
+    metadata: { title: paper.title, authors: paper.authors, year: paper.year, arxivId },
+    sourceRoute: { 'arxiv-html': 'offline:arxiv_html', ar5iv: 'offline:ar5iv_html' }[paper.source] || 'offline:arxiv_abstract',
+    ...(abstractOnly ? { abstractOnly } : {}),
+  };
 }
 
 /**
  * Fetch and convert an open-access journal article offline via Europe PMC JATS API.
  */
 export async function fetchJournalOffline(target, options = {}, { fetchImpl = fetch } = {}) {
+  let hasOnlyAbstract = false;
   let pmcid = target.kind === 'pmcid' || target.kind === 'pmcid_url' ? target.id : null;
   let metaFallback = null;
 
@@ -282,7 +160,7 @@ export async function fetchJournalOffline(target, options = {}, { fetchImpl = fe
       pmcid = hit.pmcid || null;
       metaFallback = {
         title: hit.title || '',
-        authors: (hit.authorString || '').split(/,\s*/).filter(Boolean),
+        authors: (hit.authorString || '').replace(/\.$/, '').split(/,\s*/).filter(Boolean),
         year: String(hit.pubYear || ''),
         journal: hit.journalTitle || '',
         doi: hit.doi || (isDoiLike ? target.id : ''),
@@ -291,57 +169,36 @@ export async function fetchJournalOffline(target, options = {}, { fetchImpl = fe
     }
   }
 
+  const url = target.normalized || (pmcid ? `https://pmc.ncbi.nlm.nih.gov/articles/${pmcid}/` : '');
   if (pmcid) {
-    const xmlUrl = `https://www.ebi.ac.uk/europepmc/webservices/rest/${encodeURIComponent(pmcid)}/fullTextXML`;
     try {
-      const xml = await fetchText(xmlUrl, { fetchImpl, timeoutMs: 25000 });
-      if (xml && xml.includes('<article')) {
-        const converted = convertOfflineContent({
-          format: 'jats_xml',
-          content: xml,
-          url: target.normalized || `https://pmc.ncbi.nlm.nih.gov/articles/${pmcid}/`,
-          pmcid,
-          frontMatterStyle: options.frontMatterStyle,
-          customTags: options.customTags,
-          includeMetadata: options.includeMetadata !== false,
-          appendBibtex: Boolean(options.appendBibtex),
-        });
-        converted.sourceRoute = 'offline:europe_pmc_jats';
-        return converted;
+      const xml = await fetchText(
+        `https://www.ebi.ac.uk/europepmc/webservices/rest/${encodeURIComponent(pmcid)}/fullTextXML`,
+        { fetchImpl, timeoutMs: 25000 },
+      );
+      if (/<article[\s>]/.test(xml)) {
+        const converted = convertOfflineContent({ ...options, format: 'jats_xml', content: xml, url, pmcid });
+        if (converted.hasBody || options.allowAbstract) return { ...converted, sourceRoute: 'offline:europe_pmc_jats' };
+        hasOnlyAbstract = true;
       }
     } catch {
-      // Fall through to abstract check if allowed
+      // Not in the open-access subset or unreachable: the abstract may still be allowed
     }
   }
 
-  if (options.allowAbstract && metaFallback && (metaFallback.title || metaFallback.abstract)) {
-    const html = `<article><h1>${metaFallback.title}</h1><h2>Abstract</h2><p>${metaFallback.abstract}</p></article>`;
-    const converted = convertOfflineContent({
-      format: 'html',
-      content: html,
-      url: target.normalized,
-      title: metaFallback.title,
-      authors: metaFallback.authors,
-      year: metaFallback.year,
-      journal: metaFallback.journal,
-      doi: metaFallback.doi,
-      pmcid: pmcid || '',
-      frontMatterStyle: options.frontMatterStyle,
-      customTags: options.customTags,
-      includeMetadata: options.includeMetadata !== false,
-      appendBibtex: Boolean(options.appendBibtex),
-    });
-    converted.partial = {
-      reason: 'abstract_only',
-      message: 'Open-Access full text unavailable offline; returned Europe PMC metadata and abstract.',
+  if (options.allowAbstract && metaFallback?.title) {
+    const { abstract, ...meta } = metaFallback;
+    return {
+      ...convertArticleAbstract({ meta: { ...meta, pmcid: pmcid || '', url }, abstract, options }),
+      mode: 'offline',
+      sourceRoute: 'offline:europe_pmc_abstract',
+      ...partial('abstract_only'),
     };
-    converted.abstractOnly = true;
-    converted.sourceRoute = 'offline:europe_pmc_abstract';
-    return converted;
   }
 
+  if (hasOnlyAbstract) throw new Error(`Only the abstract of "${target.raw}" is available offline and allow_abstract is false.`);
   throw new Error(
-    `Offline Open-Access full text is unavailable for "${target.raw}". `
+    `Offline open-access full text is unavailable for "${target.raw}". `
     + 'Connect the journal-md browser extension (or pass allow_abstract: true) to export via your browser session.',
   );
 }

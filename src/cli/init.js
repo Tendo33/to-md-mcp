@@ -100,8 +100,8 @@ export async function runInit({
   const snippet = buildClientSnippet({ vaultDir: resolvedVault, token, useConfigFile: true });
 
   output.write(`\nSaved to-md-mcp config to: ${savedPath} (permissions 0600)\n\n`);
-  output.write('1) Browser Extension Pairing: in each extension open Settings -> Agent / MCP Bridge, turn on the local bridge, and paste this token into "Pairing Token":\n');
-  output.write(`   Pairing Token : ${token}\n`);
+  output.write('1) Pair the browser extensions: in ONE extension open Settings -> Agent / MCP, turn on the local bridge, and paste this key into "Pairing key". In the others just turn on the bridge, then select Allow in the first one:\n');
+  output.write(`   Pairing key   : ${token}\n`);
   output.write(`   zhihu-md      : ws://127.0.0.1:${data.ports.zhihu}\n`);
   output.write(`   arxiv-md      : ws://127.0.0.1:${data.ports.arxiv}\n`);
   output.write(`   journal-md    : ws://127.0.0.1:${data.ports.journal}\n`);

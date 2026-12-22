@@ -5,7 +5,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { loadConfig } from '../src/config.js';
 import { buildQualityReport } from '../src/quality.js';
-import { jatsXmlToMarkdown } from '../src/offline/markdown-utils.js';
 import { createSnapshotCache } from '../src/storage/snapshot-cache.js';
 import { createMcpServer } from '../src/mcp-server.js';
 import { acquireSharedBridgePool } from '../src/bridge/ipc-proxy.js';
@@ -40,37 +39,6 @@ test('buildQualityReport faithfully surfaces incomplete, abstractOnly, truncated
   assert.equal(zhihuTrunc.partial, true);
   assert.equal(zhihuTrunc.truncated, true);
   assert.ok(zhihuTrunc.warnings.includes('Capped at 20 answers'));
-});
-
-test('jatsXmlToMarkdown extracts <back> <ref-list> into ## References', () => {
-  const xml = `
-    <article>
-      <front><article-meta><title-group><article-title>Sample JATS</article-title></title-group></article-meta></front>
-      <body><sec><title>Intro</title><p>See [1].</p></sec></body>
-      <back>
-        <ref-list>
-          <ref id="r1">
-            <label>1</label>
-            <mixed-citation>Vaswani A et al. Attention Is All You Need. 2017. <pub-id pub-id-type="doi">10.48550/arXiv.1706.03762</pub-id></mixed-citation>
-          </ref>
-          <ref id="r2">
-            <label>2</label>
-            <element-citation>
-              <person-group><name><surname>Devlin</surname><given-names>Jacob</given-names></name></person-group>
-              <year>2019</year>
-              <article-title>BERT</article-title>
-              <source>NAACL</source>
-            </element-citation>
-          </ref>
-        </ref-list>
-      </back>
-    </article>`;
-  const parsed = jatsXmlToMarkdown(xml);
-  assert.equal(parsed.references.length, 2);
-  assert.equal(parsed.references[0].doi, '10.48550/arXiv.1706.03762');
-  assert.match(parsed.body, /## References/);
-  assert.match(parsed.body, /Vaswani A et al\./);
-  assert.match(parsed.body, /Devlin Jacob \(2019\) BERT\. \*NAACL\*/);
 });
 
 test('progressive reading tools (inspect_document, read_section, get_table, list_references) & MCP resources work over snapshot cache', async () => {
@@ -207,14 +175,9 @@ test('cascades to offline fallback when connected extension RPC fails', async ()
     };
     const fakeFetch = async (url) => {
       if (url.includes('export.arxiv.org/api/query')) {
-        return {
-          ok: true,
-          status: 200,
-          headers: new Map(),
-          text: async () => '<feed><entry><title>Cascade Paper</title><summary>Abstract text</summary><published>2024-01-01</published></entry></feed>',
-        };
+        return new Response('<feed><entry><id>http://arxiv.org/abs/2401.12345</id><title>Cascade Paper</title><summary>Abstract text</summary><published>2024-01-01T00:00:00Z</published></entry></feed>');
       }
-      return { ok: false, status: 404, headers: new Map(), body: null, text: async () => '' };
+      return new Response('', { status: 404 });
     };
     const config = loadConfig({
       flags: { config: path.join(tmp, 'none.json'), 'cache-dir': path.join(tmp, 'cache') },
@@ -343,10 +306,10 @@ test('closes Codex P0/P1 invariants: variant cache isolation, immutable snapshot
       getStatus: () => ({}),
       findActiveTabSource: async () => null,
     };
-    const fullHtml = `<article><h1>Full Offline Paper</h1><h2>Introduction</h2><p>${'Full scientific body text. '.repeat(30)}</p></article>`;
+    const fullHtml = `<article class="ltx_document"><h1 class="ltx_title ltx_title_document">Full Offline Paper</h1><h2>Introduction</h2><p>${'Full scientific body text. '.repeat(30)}</p></article>`;
     const fakeFetch = async (url) => {
-      if (url.includes('/html/')) return { ok: true, status: 200, headers: new Map(), text: async () => fullHtml };
-      return { ok: false, status: 404, headers: new Map(), body: null, text: async () => '' };
+      if (url.includes('/html/')) return new Response(fullHtml, { headers: { 'content-type': 'text/html' } });
+      return new Response('', { status: 404 });
     };
     const cfgOnline = loadConfig({
       flags: { config: path.join(tmp, 'none.json'), 'cache-dir': path.join(tmp, 'cache2') },

@@ -9,7 +9,7 @@ import { normalizeDoiToken } from './router.js';
 import { estimateMarkdownStats } from './storage/file-writer.js';
 
 const REFERENCE_HEADING_RE = /^(?:(?:references|bibliography|works cited)\b|参考文献|引用文献|参考资料)/i;
-const DOI_IN_TEXT_RE = /\b(10\.\d{4,9}\/[^\s,;\]"']+)/i;
+const DOI_IN_TEXT_RE = /\b(10\.\d{4,9}\/[^\s,;\]"'<>]+)/i;
 const ARXIV_IN_TEXT_RE = /\b(?:arXiv:\s*)?(\d{4}\.\d{4,5}(?:v\d+)?)\b/i;
 const URL_IN_TEXT_RE = /https?:\/\/[^\s)>\]"']+/i;
 
@@ -296,9 +296,14 @@ export function indexMarkdownDocument(markdown, { structuredReferences = null } 
         const prev = lines[k].trim();
         if (!prev) continue;
         if (/^(?:\*[^*]+\*|_[^_]+_|\*\*Table\b.*)$/i.test(prev) || /^Table\s+\d+/i.test(prev)) {
-          caption = prev.replace(/^[*_]+|[*_]+$/g, '').trim();
+          caption = prev.replace(/\*\*/g, '').replace(/^[*_]+|[*_]+$/g, '').trim();
         }
         break;
+      }
+      // arXiv papers often put the caption below the table
+      if (!caption) {
+        const next = lines.slice(j, j + 3).map((l) => l.trim()).find(Boolean) || '';
+        if (/^\*\*Table\s/i.test(next)) caption = next.replace(/\*\*/g, '').trim();
       }
       tables.push({
         id: `tbl-${tables.length + 1}`,
@@ -336,7 +341,7 @@ export function indexMarkdownDocument(markdown, { structuredReferences = null } 
       const refLines = lines.slice(refSection.startLine + 1, refSection.endLine + 1);
       let current = '';
       const flushRef = () => {
-        const cleaned = current.replace(/^\s*(?:\d+[.)]\s*|[-*]\s*|\[\d+\]\s*)/, '').trim();
+        const cleaned = current.replace(/^\s*(?:\d+[.)]\s*|[-*]\s*|\[\^?\d+\]:?\s*)/, '').replace(/\\([_*[\]<>~`$#])/g, '$1').trim();
         current = '';
         if (!cleaned) return;
         const doiRaw = cleaned.match(DOI_IN_TEXT_RE)?.[1] || '';
@@ -355,7 +360,10 @@ export function indexMarkdownDocument(markdown, { structuredReferences = null } 
         const t = rawLine.trim();
         if (!t) {
           flushRef();
-        } else if (/^(?:\d+[.)]\s+|[-*]\s+|\[\d+\]\s+)/.test(t)) {
+        } else if (/^\[\^note-/.test(t)) {
+          flushRef(); // an author's or paper's own footnote, not a reference
+          break;
+        } else if (/^(?:\d+[.)]\s+|[-*]\s+|\[\^?\d+\]:?\s+)/.test(t)) {
           flushRef();
           current = t;
         } else {

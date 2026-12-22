@@ -4,7 +4,7 @@
 
 - **零第三方运行时依赖**：纯 Node.js ≥ 20 原生模块，冷启动极快。
 - **零侵入兼容三款扩展**：单进程同时监听 `127.0.0.1:17389`（知乎）、`17390`（arXiv）、`17391`（期刊），复用你的真实浏览器登录态、高校机构期刊权限与无损公式/图片解析。
-- **离线开箱可用**：即使尚未连接浏览器扩展，公开 arXiv 论文（ID/URL）与 Europe PMC / Open-Access 期刊（PMCID/PMID/DOI）也可自动走内置离线转换器生成干净 Markdown 与 BibTeX。
+- **离线开箱可用**：即使尚未连接浏览器扩展，公开 arXiv 论文（ID/URL）与 Europe PMC / Open-Access 期刊（PMCID/PMID/DOI）也可离线转换成 Markdown。离线转换直接使用扩展自己的转换代码，公式、图片、标题、作者和引用与浏览器导出一致。
 - **直写 Obsidian Vault**：既支持 AI Agent 调工具落盘，也支持 `to-md-mcp daemon` 常驻后台配合浏览器按钮一键直存知识库（免手动解 ZIP）。
 
 ---
@@ -19,7 +19,9 @@ npx to-md-mcp init
 
 它会交互式引导你设置默认 Obsidian Vault 目录，生成一枚 32 位 Hex 共享配对 Token，以 `0600` 权限写入 `~/.to-md-mcp.json`，并打印可直接粘贴到 Claude Code / Cursor / Claude Desktop 的 MCP 配置。
 
-然后在三款浏览器扩展里分别打开「设置 → Agent / MCP 桥接」，开启本地桥接，把这枚 Token 粘贴进「Pairing Token」输入框，配对就完成了。三款扩展用同一枚 Token，一份配置就能同时接管。
+先启动服务（AI 客户端会自动启动，也可以运行 `npx to-md-mcp daemon`）。在任意一款扩展里打开「设置 › 高级」，开启本地桥接，把这把密钥粘贴进「配对密钥」。
+
+另外两款只要开启本地桥接：它们会显示 6 位配对代码，回到已连接的扩展，核对代码后点「允许」就连上了。旧版扩展没有配对代码，照旧粘贴同一把密钥。
 
 > [!NOTE]
 > 旧版扩展的 Token 输入框是只读的。遇到这种情况，就反过来：把每款扩展里显示的 Token 分别写进 `~/.to-md-mcp.json` 的 `"tokens": { "zhihu": "…", "arxiv": "…", "journal": "…" }`，或者用 `ZHIHU_MD_TOKEN` / `ARXIV_MD_TOKEN` / `JOURNAL_MD_TOKEN` 环境变量单独指定。

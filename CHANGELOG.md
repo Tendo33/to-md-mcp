@@ -4,7 +4,22 @@ All notable changes to `to-md-mcp` are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Pair once for all three extensions**: An extension without the right key can ask to be paired. It receives its key only after you compare a 6-digit code and select Allow in an extension that already holds a valid key. Requests need a browser-extension origin, expire after 10 minutes, and cannot displace one another; everything else about authentication is unchanged. Older extensions keep working with pasted keys.
+- **More options per tool**: `max_comments` and `image_dir` (Zhihu), and in `batch_save` the same file name, metadata and comment options as `save_url`. `convert_offline` takes `filename_template` and `include_images`.
+
+### Changed
+- Saving several notes at once keeps each note’s images with it.
+- **Offline reads match the extensions**: arXiv, journal and saved-Zhihu conversion now run the extensions' own code, so formulas, images, headings, authors and citations are the same with or without a browser. arXiv citations are `[^n]` footnotes, and all authors are listed.
+- **`authors` is a list in every note**: arXiv and Zhihu notes used a single `author` text before, so Dataview queries on `author` need changing. Existing notes are untouched.
+- File names keep their spaces and may be up to 150 characters long.
+- `convert_offline` reports plain web pages as source `web`.
+- Replaces the `mcp/` servers that shipped inside the three extension repositories; their `ZHIHU_MD_*`, `ARXIV_MD_*` and `JOURNAL_MD_*` variables keep working.
+
 ### Internal
+- `shared/` also holds the notes-folder, Obsidian, background-export, save-panel, recent-exports, settings-page, first-use guide, diagnostics and PDF-result modules of the extensions.
+- `src/offline/cores.js` is bundled from the sibling repositories by `npm run build:cores` (the package still has no runtime dependencies; licenses are in `src/offline/THIRD_PARTY_NOTICES.txt`). `npm run check:parity` fails when it is out of date, and `npm run check:papers` compares extension and gateway output on three live arXiv and three PMC papers.
+- `shared/` is now the single source of the modules and stylesheet the extensions share; `npm run sync:shared` copies them out.
 - `npm run check:parity` now also guards the extensions' shared `mcp-protocol.js` and `mcp-connection.js` (three byte-identical copies each) and drops the stale `series.css` group.
 
 ## [0.2.1] - 2026-12-15
