@@ -107,7 +107,7 @@ export function resolveSafeSubdir(rootDir, subdir = '') {
 function safeMarkdownName(filename, fallback = 'document') {
   const base = path.basename(String(filename || `${fallback}.md`));
   const stem = base.replace(/\.md$/i, '');
-  const clean = sanitizeFilenameSegment(stem, 100) || fallback;
+  const clean = sanitizeFilenameSegment(stem, 150) || fallback;
   return `${clean}.md`;
 }
 

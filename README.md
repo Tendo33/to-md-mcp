@@ -19,7 +19,7 @@ npx to-md-mcp init
 
 它会交互式引导你设置默认 Obsidian Vault 目录，生成一枚 32 位 Hex 共享配对 Token，以 `0600` 权限写入 `~/.to-md-mcp.json`，并打印可直接粘贴到 Claude Code / Cursor / Claude Desktop 的 MCP 配置。
 
-先启动服务（AI 客户端会自动启动，也可以运行 `npx to-md-mcp daemon`）。在任意一款扩展里打开「设置 → Agent / MCP」，开启本地桥接，把这把密钥粘贴进「配对密钥」。
+先启动服务（AI 客户端会自动启动，也可以运行 `npx to-md-mcp daemon`）。在任意一款扩展里打开「设置 › 高级」，开启本地桥接，把这把密钥粘贴进「配对密钥」。
 
 另外两款只要开启本地桥接：它们会显示 6 位配对代码，回到已连接的扩展，核对代码后点「允许」就连上了。旧版扩展没有配对代码，照旧粘贴同一把密钥。
 

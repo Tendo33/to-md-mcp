@@ -13,7 +13,7 @@
 npx to-md-mcp init
 ```
 
-`init` writes `~/.to-md-mcp.json` (mode `0600`) and prints a shared 32-hex pairing token. Start the service (your AI client does this, or run `npx to-md-mcp daemon`), open Settings → Agent / MCP in one extension, turn on the local bridge, and paste that key into **Pairing key**.
+`init` writes `~/.to-md-mcp.json` (mode `0600`) and prints a shared 32-hex pairing token. Start the service (your AI client does this, or run `npx to-md-mcp daemon`), open Settings › Advanced in one extension, turn on the local bridge, and paste that key into **Pairing key**.
 
 In the other two, just turn on the bridge. Each shows a 6-digit code; go back to the connected extension, check the code, and select **Allow**. Older extension builds have no code: paste the same key there.
 
