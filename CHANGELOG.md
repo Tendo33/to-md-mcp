@@ -9,11 +9,13 @@ All notable changes to `to-md-mcp` are documented in this file.
 - **More options per tool**: `max_comments` and `image_dir` (Zhihu), and in `batch_save` the same file name, metadata and comment options as `save_url`. `convert_offline` takes `filename_template` and `include_images`.
 
 ### Changed
+- Saving several notes at once keeps each note’s images with it.
 - **Offline reads match the extensions**: arXiv, journal and saved-Zhihu conversion now run the extensions' own code, so formulas, images, headings, authors and citations are the same with or without a browser. arXiv citations are `[^n]` footnotes, and all authors are listed.
 - `convert_offline` reports plain web pages as source `web`.
 - Replaces the `mcp/` servers that shipped inside the three extension repositories; their `ZHIHU_MD_*`, `ARXIV_MD_*` and `JOURNAL_MD_*` variables keep working.
 
 ### Internal
+- `shared/` also holds the notes-folder, Obsidian, background-export, save-panel and PDF-result modules of the extensions.
 - `src/offline/cores.js` is bundled from the sibling repositories by `npm run build:cores` (the package still has no runtime dependencies; licenses are in `src/offline/THIRD_PARTY_NOTICES.txt`). `npm run check:parity` fails when it is out of date, and `npm run check:papers` compares extension and gateway output on three live arXiv and three PMC papers.
 - `shared/` is now the single source of the modules and stylesheet the extensions share; `npm run sync:shared` copies them out.
 - `npm run check:parity` now also guards the extensions' shared `mcp-protocol.js` and `mcp-connection.js` (three byte-identical copies each) and drops the stale `series.css` group.
