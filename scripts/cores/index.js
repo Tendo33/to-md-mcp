@@ -6,7 +6,7 @@
 import { parseHTML } from 'linkedom';
 import { exportArxivPaper } from '../../../arxiv-md/src/core/paper-export.js';
 import { convertPaperHtml } from '../../../arxiv-md/src/core/converter/paper-markdown.js';
-import { convertAr5ivDocument } from '../../../arxiv-md/src/content/markdown-convert.js';
+import { convertAr5ivDocument } from '../../../arxiv-md/src/core/markdown/markdown-convert.js';
 import { renderFilename as arxivFilename } from '../../../arxiv-md/src/core/export-options.js';
 import { createArticle, hasBody } from '../../../journal-md/src/core/article-ir.js';
 import { parseJats } from '../../../journal-md/src/core/parsers/jats.js';
