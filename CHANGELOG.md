@@ -4,6 +4,9 @@ All notable changes to `to-md-mcp` are documented in this file.
 
 ## [Unreleased]
 
+### Internal
+- `npm run check:parity` now also guards the extensions' shared `mcp-protocol.js` and `mcp-connection.js` (three byte-identical copies each) and drops the stale `series.css` group.
+
 ## [0.2.1] - 2026-12-15
 
 ### Fixed

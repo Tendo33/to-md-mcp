@@ -1,7 +1,8 @@
 /**
  * Cross-repository byte-parity guard for the to-Markdown suite.
- * Verifies shared `ws-frame.js`, `series.css`, and `ui-v3.css` stay byte-identical
- * across to-md-mcp, zhihu-md, arxiv-md, and journal-md when sibling repos are present.
+ * Verifies shared files stay byte-identical across to-md-mcp, zhihu-md, arxiv-md,
+ * and journal-md when sibling repos are present: the WebSocket frame codec, the
+ * extension-side MCP protocol/connection modules, and the v3 UI stylesheet.
  */
 
 import crypto from 'node:crypto';
@@ -23,11 +24,19 @@ const GROUPS = [
     ],
   },
   {
-    name: 'series.css',
+    name: 'mcp-protocol.js',
     files: [
-      path.join(WORKSPACE, 'zhihu-md/lib/series.css'),
-      path.join(WORKSPACE, 'arxiv-md/src/ui/shared/series.css'),
-      path.join(WORKSPACE, 'journal-md/src/ui/shared/series.css'),
+      path.join(WORKSPACE, 'zhihu-md/lib/mcp-protocol.js'),
+      path.join(WORKSPACE, 'arxiv-md/src/utils/mcp-protocol.js'),
+      path.join(WORKSPACE, 'journal-md/src/utils/mcp-protocol.js'),
+    ],
+  },
+  {
+    name: 'mcp-connection.js',
+    files: [
+      path.join(WORKSPACE, 'zhihu-md/lib/mcp-connection.js'),
+      path.join(WORKSPACE, 'arxiv-md/src/utils/mcp-connection.js'),
+      path.join(WORKSPACE, 'journal-md/src/utils/mcp-connection.js'),
     ],
   },
   {
