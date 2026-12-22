@@ -32,4 +32,32 @@ if (missing.length) {
     process.stderr.write('[FAIL] cores.js: out of date; run npm run build:cores\n');
   }
 }
+
+const arxivPdfCore = path.join(WORKSPACE, 'arxiv-md/packages/pdf-parse-core/src');
+const journalPdfCore = path.join(WORKSPACE, 'journal-md/vendor/pdf-parse-core/src');
+if (fs.existsSync(arxivPdfCore) && fs.existsSync(journalPdfCore)) {
+  const walkFiles = (dir, base = dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    return entry.isDirectory() ? walkFiles(full, base) : [path.relative(base, full)];
+  });
+  const aFiles = new Set(walkFiles(arxivPdfCore));
+  const jFiles = new Set(walkFiles(journalPdfCore));
+  const all = [...new Set([...aFiles, ...jFiles])].sort();
+  const pdfDrifted = [];
+  for (const rel of all) {
+    const aPath = path.join(arxivPdfCore, rel);
+    const jPath = path.join(journalPdfCore, rel);
+    if (!aFiles.has(rel) || !jFiles.has(rel) || !fs.readFileSync(aPath).equals(fs.readFileSync(jPath))) {
+      pdfDrifted.push(rel);
+    }
+  }
+  if (pdfDrifted.length) {
+    failed = true;
+    for (const rel of pdfDrifted) {
+      process.stderr.write(`[FAIL] pdf-parse-core/${rel}: journal-md/vendor/pdf-parse-core/src differs from arxiv-md/packages/pdf-parse-core/src\n`);
+    }
+  } else {
+    process.stdout.write(`[ok]   pdf-parse-core: ${all.length} files match between arxiv-md and journal-md\n`);
+  }
+}
 if (failed) process.exit(1);
