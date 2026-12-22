@@ -15,7 +15,7 @@ const SHARED = [
   'mcp-protocol.js', 'mcp-connection.js', 'mcp-panel.js',
   'folder-store.js', 'obsidian-uri.js', 'export-jobs.js', 'save-panel.js', 'recent-exports.js',
   'settings-page.js', 'diagnostics.js', 'welcome.js',
-  'blob-download.js', 'offscreen-download.js',
+  'blob-download.js', 'offscreen-download.js', 'clipboard.js',
   'unzip.js', 'parsed-pdf.js',
   'ui-v3.css',
 ];
