@@ -5,6 +5,7 @@
  */
 
 import { SOURCES } from '../config.js';
+import { createPairingHub } from './pairing.js';
 import { createWsBridgeServer } from './ws-bridge.js';
 
 /**
@@ -17,6 +18,7 @@ export function createBridgePool({
 }) {
   const bridges = new Map();
   const startErrors = new Map();
+  const pairing = createPairingHub();
 
   for (const id of SOURCES) {
     const srcCfg = config.sources[id];
@@ -31,6 +33,7 @@ export function createBridgePool({
       defaultSubdir: srcCfg.defaultSubdir,
       fallbackStem: srcCfg.fallbackStem,
       requestTimeoutMs: config.requestTimeoutMs,
+      pairing,
       logger,
     });
     bridges.set(id, bridge);

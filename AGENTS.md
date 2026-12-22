@@ -7,8 +7,8 @@ Unified local MCP router, Obsidian Vault bridge, and offline academic converter 
 - **Zero runtime dependencies**: `package.json` must have no `dependencies`; only Node.js >= 20 built-ins (`node:*`).
 - **Pure stdio stdout**: MCP mode runs JSON-RPC 2.0 on `stdout`. Never use `console.log` in `bin/` or `src/`; write diagnostics to `stderr`.
 - **Loopback-only & extension-origin restricted**: WS bridges must bind strictly to `127.0.0.1`, reject non-extension HTTP `Origin` headers, and validate pairing tokens with `crypto.timingSafeEqual`.
-- **Byte-identical `ws-frame.js`**: `src/bridge/ws-frame.js` stays byte-identical to `zhihu-md/mcp/ws-frame.js`, `arxiv-md/mcp/ws-frame.js`, and `journal-md/mcp/ws-frame.js`.
-- **Byte-identical extension MCP modules**: `mcp-protocol.js` and `mcp-connection.js` are byte-identical across `zhihu-md/lib/`, `arxiv-md/src/utils/`, and `journal-md/src/utils/`; per-extension values live only in the sibling `mcp-identity.js`. Edit one copy, copy it to the other two, and run `npm run check:parity`.
+- **`shared/` is the single source** of the modules and stylesheet copied into the three extensions (list in `scripts/shared-files.js`). Edit here, run `npm run sync:shared`, then `npm run check:parity`; never edit the copies. Per-extension values live only in the sibling `mcp-identity.js`.
+- **Pairing never weakens auth**: `src/bridge/pairing.js` hands a key over only after an already authenticated extension approves the request; an unauthenticated socket can do nothing but wait.
 - **Strict RPC contract parity**:
   - `zhihu-md` (`17389`): `export_url`, `export_active_tab`, `get_active_tab_info`
   - `arxiv-md` (`17390`): `export_paper`, `export_active_tab`, `get_active_tab_info`

@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const TARGET_DIRS = ['bin', 'src', 'tests', 'scripts'];
+const TARGET_DIRS = ['bin', 'src', 'shared', 'tests', 'scripts'];
 
 function walkJs(dir, out = []) {
   if (!fs.existsSync(dir)) return out;

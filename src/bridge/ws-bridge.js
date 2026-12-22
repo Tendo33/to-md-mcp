@@ -50,6 +50,7 @@ export function createWsBridgeServer({
   requestTimeoutMs = 90000,
   heartbeatIntervalMs = 30000,
   maxPendingRequests = 64,
+  pairing = null,
   logger = { info() {}, warn() {}, error() {} },
 }) {
   const resolvedVaultDir = vaultDir && typeof vaultDir === 'string' && vaultDir.trim()
@@ -162,6 +163,7 @@ export function createWsBridgeServer({
     const sock = activeSocket;
     activeSocket = null;
     extensionInfo = null;
+    if (sock) pairing?.setApprover(sourceId, null);
     if (sock && !sock.destroyed) {
       try { sock.write(encodeCloseFrame(code, reason)); } catch { /* ignore */ }
       try { sock.end(); } catch { /* ignore */ }
@@ -200,16 +202,25 @@ export function createWsBridgeServer({
 
     const parser = new FrameParser();
     let authed = false;
+    let cancelPairing = null;
+    let closing = false;
+
+    function closeWith(code, reason) {
+      clearTimeout(authTimer);
+      if (closing || socket.destroyed) return;
+      closing = true;
+      try { socket.write(encodeCloseFrame(code, reason)); } catch { /* ignore */ }
+      // end() flushes the close frame, so the extension reliably sees the reason
+      socket.end();
+    }
 
     const authTimer = setTimeout(() => {
-      if (!authed && !socket.destroyed) {
-        try { socket.write(encodeCloseFrame(4001, 'Auth timeout')); } catch { /* ignore */ }
-        socket.destroy();
-      }
+      if (!authed) closeWith(4001, 'Auth timeout');
     }, 5000);
     authTimer.unref?.();
 
     socket.on('data', (chunk) => {
+      if (closing) return;
       let frames;
       try {
         frames = parser.push(chunk);
@@ -243,7 +254,28 @@ export function createWsBridgeServer({
         if (!msg || typeof msg !== 'object') continue;
 
         if (!authed) {
-          if (msg.type === 'hello' && (!token || timingSafeEquals(msg.token, token))) {
+          if (cancelPairing) {
+            if (msg.type === 'ping') sendJson(socket, { type: 'pong', ts: msg.ts || Date.now() });
+            continue;
+          }
+          if (msg.type === 'pair_request' && token && pairing) {
+            cancelPairing = pairing.request({
+              source: sourceId,
+              name,
+              origin,
+              code: msg.code,
+              token,
+              send: (out) => sendJson(socket, out),
+              close: closeWith,
+            });
+            if (cancelPairing) {
+              clearTimeout(authTimer);
+              logger.info(`[${sourceId}] ${name} asked to be paired`);
+              continue;
+            }
+          }
+          if ((msg.type === 'hello' && (!token || timingSafeEquals(msg.token, token)))
+            || (msg.type === 'pair_request' && !token)) {
             authed = true;
             clearTimeout(authTimer);
             if (activeSocket && activeSocket !== socket) {
@@ -263,12 +295,12 @@ export function createWsBridgeServer({
               vaultEnabled: Boolean(resolvedVaultDir),
               vaultDirName,
             });
+            // Without a configured token anyone may connect, so such a connection proves nothing.
+            if (token) pairing?.setApprover(sourceId, { name, notify: (out) => sendJson(socket, out) });
             logger.info(`[${sourceId}] ${name} connected (v${extensionInfo.extensionVersion})`);
           } else {
-            clearTimeout(authTimer);
             logger.warn(`[${sourceId}] Authentication failed (token mismatch)`);
-            try { socket.write(encodeCloseFrame(4001, 'Invalid pairing token')); } catch { /* ignore */ }
-            socket.destroy();
+            closeWith(4001, 'Invalid pairing token');
             return;
           }
           continue;
@@ -279,6 +311,11 @@ export function createWsBridgeServer({
           continue;
         }
         if (msg.type === 'pong') continue;
+
+        if (msg.type === 'pair_decision') {
+          if (token && activeSocket === socket) pairing?.decide(msg.ids, msg.approve === true);
+          continue;
+        }
 
         if (msg.type === 'vault_save' && msg.id != null) {
           Promise.resolve()
@@ -315,6 +352,8 @@ export function createWsBridgeServer({
 
     const cleanup = () => {
       clearTimeout(authTimer);
+      cancelPairing?.();
+      cancelPairing = null;
       if (activeSocket === socket) {
         closeActive(1001, 'socket closed');
       }

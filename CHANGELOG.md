@@ -4,7 +4,11 @@ All notable changes to `to-md-mcp` are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Pair once for all three extensions**: An extension without the right key can ask to be paired. It receives its key only after you compare a 6-digit code and select Allow in an extension that already holds a valid key. Requests need a browser-extension origin, expire after 10 minutes, and cannot displace one another; everything else about authentication is unchanged. Older extensions keep working with pasted keys.
+
 ### Internal
+- `shared/` is now the single source of the modules and stylesheet the extensions share; `npm run sync:shared` copies them out.
 - `npm run check:parity` now also guards the extensions' shared `mcp-protocol.js` and `mcp-connection.js` (three byte-identical copies each) and drops the stale `series.css` group.
 
 ## [0.2.1] - 2026-12-15
