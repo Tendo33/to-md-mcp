@@ -4,7 +4,7 @@
 
 - **Zero runtime dependencies**: Pure Node.js ≥ 20 standard library (`node:*`), fast cold start for `npx -y to-md-mcp`.
 - **Drop-in compatible with all three browser extensions**: Listens on loopback `127.0.0.1:17389` (Zhihu), `17390` (arXiv), and `17391` (Journal) in a single process, reusing your real browser sessions and domain-specific high-fidelity converters.
-- **Offline open-access fallback**: Works out-of-the-box on public arXiv papers (`1706.03762`) and Europe PMC / Open-Access journals (`PMC...`, `PMID:...`, `DOI`) even when no browser extension is connected.
+- **Offline open-access fallback**: Works out-of-the-box on public arXiv papers (`1706.03762`) and Europe PMC / Open-Access journals (`PMC...`, `PMID:...`, `DOI`) even when no browser extension is connected. Offline conversion runs the extensions' own code, so formulas, images, headings, authors and citations match a browser export.
 - **Direct Obsidian Vault Save**: Save directly to organized vault folders via MCP tools or standalone `to-md-mcp daemon` mode without manual ZIP extraction.
 
 ## Quick Start

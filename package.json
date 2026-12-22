@@ -55,6 +55,8 @@
     "lint": "node scripts/lint.js",
     "sync:shared": "node scripts/sync-shared.js",
     "check:parity": "node scripts/check-parity.js",
+    "build:cores": "node scripts/build-cores.js",
+    "check:papers": "node scripts/check-papers.js",
     "check:pack": "npm pack --dry-run"
   }
 }

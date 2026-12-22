@@ -86,6 +86,14 @@ export const MCP_TOOLS = [
           type: 'boolean',
           description: 'Include top Zhihu comments when supported',
         },
+        max_comments: {
+          type: 'integer',
+          description: 'Maximum top Zhihu comments when include_comments is true (1-100)',
+        },
+        image_dir: {
+          type: 'string',
+          description: 'Zhihu only: subfolder for downloaded images (default: images)',
+        },
         max_answers: {
           type: 'integer',
           description: 'Maximum answers to export on a Zhihu question page',
@@ -127,6 +135,7 @@ export const MCP_TOOLS = [
         append_bibtex: { type: 'boolean' },
         allow_abstract: { type: 'boolean' },
         include_comments: { type: 'boolean' },
+        max_comments: { type: 'integer' },
         max_answers: { type: 'integer' },
         min_vote_count: { type: 'integer' },
         cache_policy: {
@@ -286,6 +295,8 @@ export const MCP_TOOLS = [
         allow_abstract: { type: 'boolean' },
         split_export: { type: 'boolean' },
         include_comments: { type: 'boolean' },
+        max_comments: { type: 'integer' },
+        image_dir: { type: 'string' },
         overwrite: { type: 'boolean' },
       },
     },
@@ -307,6 +318,13 @@ export const MCP_TOOLS = [
           description: 'Target directory (optional if TO_MD_VAULT_DIR is configured)',
         },
         download_images: { type: 'boolean' },
+        filename_template: { type: 'string' },
+        include_metadata: { type: 'boolean' },
+        include_comments: { type: 'boolean' },
+        max_comments: { type: 'integer' },
+        max_answers: { type: 'integer' },
+        min_vote_count: { type: 'integer' },
+        image_dir: { type: 'string' },
         front_matter_style: { type: 'string', enum: ['standard', 'obsidian'] },
         custom_tags: { type: 'string' },
         append_bibtex: { type: 'boolean' },
@@ -348,6 +366,8 @@ export const MCP_TOOLS = [
         arxiv_id: { type: 'string' },
         pmcid: { type: 'string' },
         output_dir: { type: 'string', description: 'Optional directory to save the converted Markdown' },
+        filename_template: { type: 'string' },
+        include_images: { type: 'boolean', description: 'Keep figure links when converting JATS XML (default: true)' },
         front_matter_style: { type: 'string', enum: ['standard', 'obsidian'] },
         custom_tags: { type: 'string' },
         include_metadata: { type: 'boolean' },
@@ -380,6 +400,7 @@ function extractBridgeOptions(source, args = {}) {
     if (args.split_export != null) options.splitCollectionExport = Boolean(args.split_export);
     if (args.include_comments != null) options.includeComments = Boolean(args.include_comments);
     if (args.max_comments != null) options.maxComments = args.max_comments;
+    if (args.image_dir) options.imageDir = args.image_dir;
   } else if (source === 'arxiv') {
     if (args.include_metadata != null) options.includeMetadata = Boolean(args.include_metadata);
     if (args.append_bibtex != null) options.appendBibtex = Boolean(args.append_bibtex);
@@ -486,6 +507,7 @@ export function createMcpServer({
         {
           frontMatterStyle: args.front_matter_style,
           customTags: args.custom_tags,
+          filenameTemplate: args.filename_template,
           includeMetadata: args.include_metadata,
           appendBibtex: args.append_bibtex,
         },
@@ -499,6 +521,7 @@ export function createMcpServer({
         {
           frontMatterStyle: args.front_matter_style,
           customTags: args.custom_tags,
+          filenameTemplate: args.filename_template,
           includeMetadata: args.include_metadata,
           appendBibtex: args.append_bibtex,
           allowAbstract: args.allow_abstract,
@@ -984,10 +1007,12 @@ export function createMcpServer({
         pmcid: args.pmcid,
         frontMatterStyle: args.front_matter_style,
         customTags: args.custom_tags,
+        filenameTemplate: args.filename_template,
+        includeImages: args.include_images,
         includeMetadata: args.include_metadata !== false,
         appendBibtex: Boolean(args.append_bibtex),
       });
-      const source = args.format === 'arxiv_html' ? 'arxiv' : args.format === 'jats_xml' ? 'journal' : 'zhihu';
+      const source = { arxiv_html: 'arxiv', jats_xml: 'journal', zhihu_html: 'zhihu' }[args.format] || 'web';
       const quality = buildQualityReport(converted, { source, mode: 'offline' });
       const contentDigest = crypto.createHash('sha256').update(String(args.content ?? '')).digest('hex').slice(0, 12);
       const cachedEntry = cache.put({

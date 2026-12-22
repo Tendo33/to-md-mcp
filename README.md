@@ -4,7 +4,7 @@
 
 - **零第三方运行时依赖**：纯 Node.js ≥ 20 原生模块，冷启动极快。
 - **零侵入兼容三款扩展**：单进程同时监听 `127.0.0.1:17389`（知乎）、`17390`（arXiv）、`17391`（期刊），复用你的真实浏览器登录态、高校机构期刊权限与无损公式/图片解析。
-- **离线开箱可用**：即使尚未连接浏览器扩展，公开 arXiv 论文（ID/URL）与 Europe PMC / Open-Access 期刊（PMCID/PMID/DOI）也可自动走内置离线转换器生成干净 Markdown 与 BibTeX。
+- **离线开箱可用**：即使尚未连接浏览器扩展，公开 arXiv 论文（ID/URL）与 Europe PMC / Open-Access 期刊（PMCID/PMID/DOI）也可离线转换成 Markdown。离线转换直接使用扩展自己的转换代码，公式、图片、标题、作者和引用与浏览器导出一致。
 - **直写 Obsidian Vault**：既支持 AI Agent 调工具落盘，也支持 `to-md-mcp daemon` 常驻后台配合浏览器按钮一键直存知识库（免手动解 ZIP）。
 
 ---
