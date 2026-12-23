@@ -70,6 +70,13 @@ test('a note without a title of its own: the opening can be left out', () => {
   assert.equal(joinNote(note, new Set([2])), '---\ntitle: A\n---\n## Two\n\ny\n');
 });
 
+test('a remark above the title does not turn the title into a part', () => {
+  const note = splitNote('---\ntitle: "A: b"\n---\n\n> Abstract only\n\n# A: b\n\n## One\n\nx\n');
+  assert.deepEqual(note.parts.map((p) => [p.depth, p.title]), [[0, 'One']]);
+  assert.match(note.head, /Abstract only[\s\S]*# A: b/);
+  assert.deepEqual(splitNote('---\ntitle: Q\n---\n\nOpening.\n\n# Section\n\nx\n').parts.map((p) => p.title), ['', 'Section']);
+});
+
 test('a line about the entries stays with the title', () => {
   const list = '# L\n\n> 共导出 1 条内容\n\n---\n\n## 1. A\n\n**作者**: Ann\n\na\n';
   const note = splitNote(list, { isEntry: (body) => /^\s*\*\*作者\*\*/.test(body) });
