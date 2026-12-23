@@ -17,10 +17,10 @@ All notable changes to `to-md-mcp` are documented in this file.
 - Replaces the `mcp/` servers that shipped inside the three extension repositories; their `ZHIHU_MD_*`, `ARXIV_MD_*` and `JOURNAL_MD_*` variables keep working.
 
 ### Internal
-- `shared/` also holds the notes-folder, Obsidian, background-export, save-panel, recent-exports, settings-page, first-use guide, diagnostics and PDF-result modules of the extensions.
+- `shared/` also holds the notes-folder, Obsidian, background-export, save-panel, recent-exports, settings-page (including segmented control indicators), first-use guide, diagnostics, offscreen/blob download, clipboard, runtime sender-guards, MCP settings controller, and PDF-result modules of the extensions.
 - `src/offline/cores.js` is bundled from the sibling repositories by `npm run build:cores` (the package still has no runtime dependencies; licenses are in `src/offline/THIRD_PARTY_NOTICES.txt`). `npm run check:parity` fails when it is out of date, and `npm run check:papers` compares extension and gateway output on three live arXiv and three PMC papers.
 - `shared/` is now the single source of the modules and stylesheet the extensions share; `npm run sync:shared` copies them out.
-- `npm run check:parity` now also guards the extensions' shared `mcp-protocol.js` and `mcp-connection.js` (three byte-identical copies each) and drops the stale `series.css` group.
+- `npm run check:parity` now guards all 18 shared extension modules, `src/offline/cores.js`, and byte-level parity of `pdf-parse-core/src/` between `arxiv-md` and `journal-md`.
 
 ## [0.2.1] - 2026-12-15
 

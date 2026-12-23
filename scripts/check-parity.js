@@ -8,6 +8,14 @@ import { bundleCores, CORES_FILE, missingForBundle, NOTICES_FILE } from './build
 import { SHARED_FILES, WORKSPACE } from './shared-files.js';
 
 let failed = false;
+const sharedRoot = path.dirname(SHARED_FILES[0].source);
+const registeredShared = new Set(SHARED_FILES.map((item) => item.name));
+for (const entry of fs.readdirSync(sharedRoot, { withFileTypes: true })) {
+  if (entry.isFile() && !entry.name.startsWith('.') && !registeredShared.has(entry.name)) {
+    failed = true;
+    process.stderr.write(`[FAIL] shared/${entry.name}: not listed in scripts/shared-files.js\n`);
+  }
+}
 for (const { name, source, copies } of SHARED_FILES) {
   const content = fs.readFileSync(source);
   const present = copies.filter(({ repo }) => fs.existsSync(repo));

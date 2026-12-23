@@ -1,9 +1,10 @@
 /**
  * Unified Model Context Protocol (MCP) Server for zhihu-md, arxiv-md, and journal-md.
- * Implements JSON-RPC 2.0 over stdio (MCP spec 2024-11-05) with 6 domain-routed tools.
+ * Implements JSON-RPC 2.0 over stdio (MCP spec 2024-11-05) with 12 domain-routed tools.
  */
 
 import crypto from 'node:crypto';
+import { createRequire } from 'node:module';
 import readline from 'node:readline';
 import { SOURCES, expandHome } from './config.js';
 import { classifyTarget } from './router.js';
@@ -22,10 +23,12 @@ import {
   fetchJournalOffline,
 } from './offline/fallbacks.js';
 
+const PKG_VERSION = createRequire(import.meta.url)('../package.json').version;
+
 export const MCP_SPEC_VERSION = '2024-11-05';
 export const SERVER_INFO = Object.freeze({
   name: 'to-md-mcp',
-  version: '0.2.1',
+  version: PKG_VERSION,
 });
 
 export const MCP_TOOLS = [
