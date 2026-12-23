@@ -4,6 +4,8 @@ All notable changes to `to-md-mcp` are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
 ### Added
 - **Pair once for all three extensions**: An extension without the right key can ask to be paired. It receives its key only after you compare a 6-digit code and select Allow in an extension that already holds a valid key. Requests need a browser-extension origin, expire after 10 minutes, and cannot displace one another; everything else about authentication is unchanged. Older extensions keep working with pasted keys.
 - **More options per tool**: `max_comments` and `image_dir` (Zhihu), and in `batch_save` the same file name, metadata and comment options as `save_url`. `convert_offline` takes `filename_template` and `include_images`.
