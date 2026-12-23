@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { backMatter, childrenOf, joinNote, splitNote } from '../shared/note-parts.js';
+import { backMatter, childrenOf, joinNote, outsideCode, splitNote } from '../shared/note-parts.js';
 
 const PAPER = `---
 title: "# not a heading"
@@ -75,4 +75,17 @@ test('a feed starts with an entry, not with a title', () => {
   const note = splitNote(feed, { isEntry: (body) => /^\s*\*\*作者\*\*/.test(body) });
   assert.deepEqual(note.parts.map((p) => [p.title, p.entry]), [['1. A', true], ['2. B', true]]);
   assert.doesNotMatch(joinNote(note, new Set([1])), /Ann|1\. A/);
+});
+
+test('code is never read as headings, math or footnotes, and never rewritten', () => {
+  const text = '# T\n\n## A\n\nuse `$$` and `[^x]`\n\n```md\n```js\n# no\n[^x]\n```\n\n## B\n\ny[^x]\n\n## C\n\nz\n';
+  const note = splitNote(text);
+  assert.deepEqual(note.parts.map((p) => p.title), ['A', 'B', 'C']);
+  assert.equal(joinNote(note, new Set([0, 1])), text.slice(0, text.indexOf('\n\n## C')).replace('y[^x]', 'y[x]') + '\n');
+  assert.equal(outsideCode('a ``b`` c', (prose) => prose.toUpperCase()), 'A ``b`` C');
+});
+
+test('headings inside an entry keep their own order', () => {
+  const note = splitNote('# Q\n\n## Ann\n\n**作者**: Ann\n\n## Methods\n\nx\n\n### Details\n\ny\n', { isEntry: (body) => /^\s*\*\*作者\*\*/.test(body) });
+  assert.deepEqual(note.parts.map((p) => [p.title, p.depth]), [['Ann', 0], ['Methods', 1], ['Details', 2]]);
 });
