@@ -62,3 +62,17 @@ test('entries keep the headings inside their body', () => {
   assert.deepEqual(childrenOf(note.parts, 0), [1, 2]);
   assert.equal(joinNote(note, new Set([0, 1, 2])), answers.slice(0, answers.indexOf('\n\n---\n\n## Bob')) + '\n');
 });
+
+test('a note without a title of its own: the opening can be left out', () => {
+  const answer = '---\ntitle: A\n---\n\nOpening.\n\n## One\n\nx\n\n## Two\n\ny\n';
+  const note = splitNote(answer);
+  assert.deepEqual(note.parts.map((p) => p.title), ['', 'One', 'Two']);
+  assert.equal(joinNote(note, new Set([2])), '---\ntitle: A\n---\n## Two\n\ny\n');
+});
+
+test('a feed starts with an entry, not with a title', () => {
+  const feed = '---\ndate: x\n---\n\n---\n\n# 1. A\n\n**作者**: Ann\n\na\n\n---\n\n# 2. B\n\n**作者**: Bob\n\nb\n';
+  const note = splitNote(feed, { isEntry: (body) => /^\s*\*\*作者\*\*/.test(body) });
+  assert.deepEqual(note.parts.map((p) => [p.title, p.entry]), [['1. A', true], ['2. B', true]]);
+  assert.doesNotMatch(joinNote(note, new Set([1])), /Ann|1\. A/);
+});
