@@ -70,6 +70,13 @@ test('a note without a title of its own: the opening can be left out', () => {
   assert.equal(joinNote(note, new Set([2])), '---\ntitle: A\n---\n## Two\n\ny\n');
 });
 
+test('a line about the entries stays with the title', () => {
+  const list = '# L\n\n> 共导出 1 条内容\n\n---\n\n## 1. A\n\n**作者**: Ann\n\na\n';
+  const note = splitNote(list, { isEntry: (body) => /^\s*\*\*作者\*\*/.test(body) });
+  assert.deepEqual(note.parts.map((p) => p.title), ['1. A']);
+  assert.match(note.head, /共导出/);
+});
+
 test('a feed starts with an entry, not with a title', () => {
   const feed = '---\ndate: x\n---\n\n---\n\n# 1. A\n\n**作者**: Ann\n\na\n\n---\n\n# 2. B\n\n**作者**: Bob\n\nb\n';
   const note = splitNote(feed, { isEntry: (body) => /^\s*\*\*作者\*\*/.test(body) });
