@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { backMatter, childrenOf, joinNote, splitNote } from '../shared/note-parts.js';
+
+const PAPER = `---
+title: "# not a heading"
+---
+
+# Paper
+
+Lead [^1].
+
+## 1 Method
+
+Text [^2] and a note [^note-4].
+
+\`\`\`sh
+# a comment, not a heading
+\`\`\`
+
+##### Encoder:
+
+$$
+# also math
+$$
+
+### 1.1 Data
+
+Rows.
+
+## References
+
+[^1]: First.
+[^2]: Second.
+
+[^note-4]: A real author note.
+`;
+
+test('splitting and joining everything returns the same text', () => {
+  const note = splitNote(PAPER);
+  assert.deepEqual(note.parts.map((p) => [p.depth, p.title]), [[0, ''], [0, '1 Method'], [1, 'Encoder:'], [1, '1.1 Data'], [0, 'References']]);
+  assert.equal(joinNote(note, new Set(note.parts.map((p) => p.id))), PAPER);
+  assert.equal(joinNote(splitNote('no heading at all'), new Set([0])), 'no heading at all');
+  assert.deepEqual(splitNote('').parts, []);
+});
+
+test('dropping the reference list keeps author notes and leaves no dangling footnotes', () => {
+  const note = splitNote(PAPER);
+  const back = backMatter(note.parts);
+  const kept = new Set(note.parts.map((p) => p.id).filter((id) => !back.has(id)));
+  const text = joinNote(note, kept);
+  assert.match(text, /Text \[2\] and a note \[\^note-4\]/);
+  assert.match(text, /\n\[\^note-4\]: A real author note\.\n$/);
+  assert.doesNotMatch(text, /References|\[\^[12]\]/);
+  assert.match(text, /^---\ntitle:/);
+});
+
+test('entries keep the headings inside their body', () => {
+  const answers = '# Q\n\n---\n\n## Ann · 9\n\n**作者**: Ann\n\n## Inside\n\nx\n\n# Loud\n\ny\n\n---\n\n## Bob\n\n**作者**: Bob\n\nz\n';
+  const note = splitNote(answers, { isEntry: (body) => /^\s*\*\*作者\*\*/.test(body) });
+  assert.deepEqual(note.parts.map((p) => [p.depth, p.title]), [[0, 'Ann · 9'], [1, 'Inside'], [1, 'Loud'], [0, 'Bob']]);
+  assert.deepEqual(childrenOf(note.parts, 0), [1, 2]);
+  assert.equal(joinNote(note, new Set([0, 1, 2])), answers.slice(0, answers.indexOf('\n\n---\n\n## Bob')) + '\n');
+});

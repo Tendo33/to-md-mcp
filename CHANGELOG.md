@@ -4,6 +4,9 @@ All notable changes to `to-md-mcp` are documented in this file.
 
 ## [Unreleased]
 
+### Internal
+- `shared/` gains the preview page the three extensions use to show a note and save part of it (`note-parts.js`, `note-render.js`, `preview-page.js`, `preview.css`). The npm package is unchanged and still has no dependencies.
+
 ## [0.3.0] - 2026-12-23
 
 ### Added
