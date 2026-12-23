@@ -365,7 +365,12 @@ export function createWsBridgeServer({
 
   async function start() {
     if (server && server.listening) return getAddress();
-    const srv = http.createServer((_req, res) => {
+    const srv = http.createServer((req, res) => {
+      if (req.headers.origin && !isAllowedOrigin(req.headers.origin)) {
+        res.writeHead(403, { 'Content-Type': 'text/plain' });
+        res.end('Forbidden origin');
+        return;
+      }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(getStatus()));
     });
@@ -427,7 +432,7 @@ export function createWsBridgeServer({
     if (!activeSocket || activeSocket.destroyed) {
       return Promise.reject(new Error(
         `${name} browser extension is not connected on 127.0.0.1:${getAddress()?.port ?? port}. `
-        + `Open Chrome/Firefox, enable "Agent / MCP Bridge" in ${name} Settings, and verify the port and pairing token match.`,
+        + `Open Chrome/Firefox, enable the local MCP bridge in ${name} Settings -> Advanced, and verify the port and pairing token match.`,
       ));
     }
     if (pending.size >= maxPendingRequests) {

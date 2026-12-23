@@ -390,3 +390,201 @@ test('initSegmentedIndicators aligns styles, is idempotent per doc, and disposes
     globalThis.ResizeObserver = prevRO;
   }
 });
+
+test('downloadViaApi prefers blob: URLs over data: URLs (Firefox), handles 0-arity wrappers, and revokes on completion', async (t) => {
+  const loadMod = await stageShared(t, ['blob-download.js']);
+  const { createBlobDownloader, downloadViaApi } = await loadMod('blob-download.js');
+
+  const revoked = [];
+  const changedListeners = new Set();
+  let seenUrl = '';
+  const fakeUrlApi = {
+    createObjectURL: () => 'blob:moz-extension://uuid/item-1',
+    revokeObjectURL: (u) => revoked.push(u),
+  };
+  // 0-arity rest-arg callback wrapper (length === 0)
+  const download0Arity = (...args) => {
+    const [opts, cb] = args;
+    seenUrl = opts.url;
+    if (opts.url.startsWith('data:')) throw new Error('Access denied for URL data:...');
+    cb(88);
+  };
+  const id = await downloadViaApi(new Blob(['# hi']), 'note.md', {
+    URL: fakeUrlApi,
+    downloads: {
+      download: download0Arity,
+      onChanged: {
+        addListener: (fn) => changedListeners.add(fn),
+        removeListener: (fn) => changedListeners.delete(fn),
+      },
+    },
+  });
+  assert.equal(id, 88);
+  assert.equal(seenUrl, 'blob:moz-extension://uuid/item-1');
+  assert.equal(changedListeners.size, 1);
+  for (const fn of changedListeners) fn({ id: 88, state: { current: 'complete' } });
+  assert.deepEqual(revoked, ['blob:moz-extension://uuid/item-1']);
+  assert.equal(changedListeners.size, 0);
+
+  // Fast onCreated + onChanged('complete') arriving before BroadcastChannel blobUrl must still revoke immediately
+  const peers = new Set();
+  class Bus {
+    constructor(name) { this.name = name; peers.add(this); }
+    postMessage(data) {
+      for (const p of peers) if (p !== this && p.name === this.name) p.onmessage?.({ data });
+    }
+    close() { peers.delete(this); }
+  }
+  const onCreated = new Set();
+  const onChanged = new Set();
+  const channelRevokes = [];
+  const offPeer = new Bus('test-download');
+  offPeer.onmessage = ({ data }) => {
+    if (data.type === 'ping') offPeer.postMessage({ type: 'ready' });
+    if (data.type === 'revoke') channelRevokes.push(data.blobUrl);
+    if (data.type === 'download') {
+      const blobUrl = 'blob:chrome-extension://abc/fast-1';
+      for (const fn of onCreated) fn({ id: 301, url: blobUrl });
+      for (const fn of onChanged) fn({ id: 301, state: { current: 'complete' } });
+      offPeer.postMessage({ type: 'blobUrl', id: data.id, blobUrl });
+    }
+  };
+  const dl = createBlobDownloader({
+    chrome: {
+      runtime: { id: 'abc', getURL: (p) => `chrome-extension://abc/${p}`, getContexts: async () => [{ contextType: 'OFFSCREEN_DOCUMENT' }] },
+      offscreen: { createDocument: async () => {}, closeDocument: async () => {} },
+      downloads: {
+        onCreated: { addListener: (fn) => onCreated.add(fn), removeListener: (fn) => onCreated.delete(fn) },
+        onChanged: { addListener: (fn) => onChanged.add(fn), removeListener: (fn) => onChanged.delete(fn) },
+      },
+    },
+    BroadcastChannel: Bus,
+  });
+  const fastId = await dl.downloadBlob(new Blob(['fast']), 'fast.md');
+  assert.equal(fastId, 301);
+  assert.deepEqual(channelRevokes, ['blob:chrome-extension://abc/fast-1']);
+  dl.dispose();
+  offPeer.close();
+});
+
+test('watchJob ignores updates for other tabs and stamps finishedAt on stale interrupted jobs', async (t) => {
+  const loadMod = await stageShared(t, ['export-jobs.js']);
+  const { JOBS_KEY, watchJob } = await loadMod('export-jobs.js');
+
+  const listeners = new Set();
+  const store = { [JOBS_KEY]: {} };
+  const storage = {
+    local: { get: async () => ({ [JOBS_KEY]: store[JOBS_KEY] }) },
+    onChanged: {
+      addListener: (fn) => listeners.add(fn),
+      removeListener: (fn) => listeners.delete(fn),
+    },
+  };
+  const seen = [];
+  const stop = watchJob('https://example.org/a', (job) => seen.push(job), storage);
+  await new Promise((r) => setTimeout(r, 10));
+  // Another tab updating exportJobs must NOT fire callback(null)
+  for (const fn of listeners) {
+    fn({ [JOBS_KEY]: { newValue: { 'https://example.org/b': { state: 'running', updatedAt: Date.now() } } } }, 'local');
+  }
+  assert.deepEqual(seen, []);
+
+  // Stale running job on watched URL gets state='failed', error.code='interrupted', and numeric finishedAt
+  const oldTs = Date.now() - 120_000;
+  for (const fn of listeners) {
+    fn({ [JOBS_KEY]: { newValue: { 'https://example.org/a': { state: 'running', startedAt: oldTs - 1000, updatedAt: oldTs } } } }, 'local');
+  }
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].state, 'failed');
+  assert.equal(seen[0].error.code, 'interrupted');
+  assert.equal(seen[0].finishedAt, oldTs);
+  stop();
+});
+
+test('createMcpSettingsController refreshes sidebar status on load and blocks copying invalid token config', async (t) => {
+  const loadMod = await stageShared(t, ['mcp-panel.js', 'mcp-protocol.js', 'clipboard.js']);
+  const { createMcpSettingsController } = await loadMod('mcp-panel.js');
+
+  const prevNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  let clipboardText = '';
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { clipboard: { writeText: async (text) => { clipboardText = text; } } },
+  });
+  const makeEl = (extra = {}) => {
+    const listeners = new Map();
+    const classes = new Set();
+    return {
+      value: '',
+      checked: false,
+      textContent: '',
+      dataset: {},
+      focus() {},
+      classList: {
+        add: (c) => classes.add(c),
+        toggle: (c, f) => { if (f) classes.add(c); else classes.delete(c); },
+        contains: (c) => classes.has(c),
+      },
+      addEventListener(type, fn) { listeners.set(type, [...(listeners.get(type) || []), fn]); },
+      async trigger(type) { for (const fn of listeners.get(type) || []) await fn(); },
+      ...extra,
+    };
+  };
+  const elements = {
+    mcpEnabled: makeEl(),
+    mcpPort: makeEl({ value: '19816' }),
+    mcpToken: makeEl({ value: 'bad' }),
+    'note-mcpToken': makeEl(),
+    mcpVaultSubdir: makeEl({ value: '' }),
+    'mcp-config-json': makeEl(),
+    'mcp-copy-config': makeEl(),
+    'sidebar-mcp-dot': makeEl(),
+    'panel-advanced': makeEl(), // NOT active on initial load
+  };
+  let copyFailed = 0;
+  let savedToast = 0;
+  const controller = createMcpSettingsController({
+    doc: { hidden: false, getElementById: (id) => elements[id] || null },
+    storage: () => ({
+      get: async (d) => ({ ...d, mcpEnabled: true }),
+      set: async () => {},
+    }),
+    lang: () => 'en',
+    send: async () => ({ status: { state: 'connected', port: 19816 } }),
+    messages: () => ({ tokenErr: 'invalid token' }),
+    onSaved: () => { savedToast += 1; },
+    onCopyFailed: () => { copyFailed += 1; },
+  });
+  try {
+    controller.bind();
+    await controller.load();
+    // Initial load refreshes status even when panel-advanced is inactive so sidebar dot lights up
+    assert.equal(elements['sidebar-mcp-dot'].dataset.state, 'connected');
+
+    // Invalid token must not trigger "Saved" toast or copy placeholder config
+    elements.mcpToken.value = 'short';
+    await controller.save();
+    assert.equal(savedToast, 0);
+    await elements['mcp-copy-config'].trigger('click');
+    assert.equal(copyFailed, 1);
+    assert.equal(clipboardText, '');
+  } finally {
+    controller.dispose();
+    if (prevNav) Object.defineProperty(globalThis, 'navigator', prevNav);
+    else delete globalThis.navigator;
+  }
+});
+
+test('offline convertArticleAbstract and convertWebHtml preserve content mentioning <body>', async () => {
+  const { convertArticleAbstract, convertWebHtml } = await import('../src/offline/cores.js');
+  const abs = convertArticleAbstract({
+    meta: { title: 'HTML Parser Paper', authors: ['Alice'] },
+    abstract: 'We analyze <body> and <head> tags in modern browsers.',
+  });
+  assert.match(abs.content, /We analyze/);
+  const web = convertWebHtml({
+    html: '<!-- <body> --><p>Hello offline reader.</p>',
+    title: 'Commented Page',
+  });
+  assert.match(web.content, /Hello offline reader\./);
+});

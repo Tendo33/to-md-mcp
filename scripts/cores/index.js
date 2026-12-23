@@ -17,7 +17,7 @@ import { FastXmlDOMParser } from './xml-dom.js';
 export { exportArxivPaper, FastXmlDOMParser };
 export { convertZhihuHtml } from './zhihu.js';
 
-const asPage = (html) => (/<body\b/i.test(html) ? html : `<!doctype html><html><body>${html}</body></html>`);
+const asPage = (html) => (/(?:^\s*<!doctype\b|<html[\s>])/i.test(html) ? html : `<!doctype html><html><body>${html}</body></html>`);
 const authorNames = (authors) => (Array.isArray(authors) ? authors : String(authors || '').split(/[,;]/)).map((a) => String(a).trim()).filter(Boolean);
 
 /** arXiv or ar5iv HTML the caller already has */
@@ -79,7 +79,7 @@ export function convertJats({ xml, pmcid = '', url = '', options = {} }) {
 
 /** Title, bibliographic data and abstract only, marked the same way journal-md marks an abstract export */
 export function convertArticleAbstract({ meta, abstract = '', options = {} }) {
-  const plain = parseHTML(asPage(abstract)).document.body.textContent.replace(/\s+/g, ' ').trim();
+  const plain = parseHTML(`<!doctype html><html><body><div>${abstract}</div></body></html>`).document.body.textContent.replace(/\s+/g, ' ').trim();
   return renderArticle(createArticle({
     meta: { ...meta, authors: authorNames(meta.authors).map((name) => ({ name, affiliations: [] })), abstractOnly: true },
     abstract: plain ? [{ title: null, blocks: [{ type: 'paragraph', inlines: [{ t: 'text', v: plain }] }], children: [] }] : [],
@@ -95,8 +95,8 @@ export function convertWebHtml({ html, url = '', title = '', authors = [], year 
   document.querySelectorAll('script, style, noscript, nav, svg, header, footer, aside').forEach((el) => el.remove());
   // The arXiv rules flatten unmarked tables holding math as layout; a table with header cells is data
   document.querySelectorAll('table').forEach((el) => { if (el.querySelector('th')) el.classList.add('ltx_tabular'); });
-  const main = document.querySelector('article') || document.querySelector('main') || document.body;
-  const body = convertAr5ivDocument(parseHTML(asPage(main.innerHTML)).document, { assetPageUrl: url || undefined });
+  const main = document.querySelector('article') || document.querySelector('main') || (document.body?.childNodes?.length ? document.body : document.documentElement);
+  const body = convertAr5ivDocument(parseHTML(`<!doctype html><html><body>${main?.innerHTML || ''}</body></html>`).document, { assetPageUrl: url || undefined });
   const meta = { title: name, authors: authorNames(authors).map((a) => ({ name: a })), year: Number(year) || null, journal, doi, url };
   // An article with no sections renders as front matter, header and BibTeX; the body goes in between
   const [head, bibtex = ''] = renderMarkdown(createArticle({ meta, sourceRoute: 'web-html' }), { ...options, tags: ['web'] }).split(/\n+(?=## BibTeX\n)/);

@@ -32,9 +32,9 @@ for (const file of files) {
   }
 
   const content = fs.readFileSync(file, 'utf8');
-  // MCP stdio server & core modules must never call console.log (pollutes stdout JSON-RPC)
-  if ((rel.startsWith('src/') || rel.startsWith('bin/')) && /\bconsole\.log\s*\(/.test(content)) {
-    errors.push(`[stdio] ${rel}: console.log is forbidden in bin/ and src/ (pollutes MCP stdout)`);
+  // MCP stdio server & core modules must never call console stdout methods (pollutes stdout JSON-RPC)
+  if ((rel.startsWith('src/') || rel.startsWith('bin/')) && /\bconsole\.(?:log|info|debug|dir|table)\s*\(/.test(content)) {
+    errors.push(`[stdio] ${rel}: console.log/info/debug/dir/table is forbidden in bin/ and src/ (pollutes MCP stdout)`);
   }
   if (rel === 'bin/to-md-mcp.js' && !content.startsWith('#!/usr/bin/env node\n')) {
     errors.push('[bin] bin/to-md-mcp.js must start with #!/usr/bin/env node');
