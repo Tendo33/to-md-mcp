@@ -32,4 +32,48 @@ if (missing.length) {
     process.stderr.write('[FAIL] cores.js: out of date; run npm run build:cores\n');
   }
 }
+
+const arxivRepo = path.join(WORKSPACE, 'arxiv-md');
+const journalRepo = path.join(WORKSPACE, 'journal-md');
+const arxivPdfCore = path.join(arxivRepo, 'packages/pdf-parse-core/src');
+const journalPdfCore = path.join(journalRepo, 'vendor/pdf-parse-core/src');
+if (!fs.existsSync(arxivRepo) || !fs.existsSync(journalRepo)) {
+  const missingRepos = [!fs.existsSync(arxivRepo) && 'arxiv-md', !fs.existsSync(journalRepo) && 'journal-md'].filter(Boolean);
+  process.stdout.write(`[skip] pdf-parse-core: missing ${missingRepos.join(', ')}\n`);
+} else if (!fs.existsSync(arxivPdfCore) || !fs.existsSync(journalPdfCore)) {
+  failed = true;
+  if (!fs.existsSync(arxivPdfCore)) process.stderr.write('[FAIL] pdf-parse-core: missing arxiv-md/packages/pdf-parse-core/src\n');
+  if (!fs.existsSync(journalPdfCore)) process.stderr.write('[FAIL] pdf-parse-core: missing journal-md/vendor/pdf-parse-core/src\n');
+} else {
+  const walkFiles = (dir, base = dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    if (entry.name.startsWith('.')) return [];
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return walkFiles(full, base);
+    return entry.isFile() ? [path.relative(base, full)] : [];
+  });
+  const aFiles = new Set(walkFiles(arxivPdfCore));
+  const jFiles = new Set(walkFiles(journalPdfCore));
+  const all = [...new Set([...aFiles, ...jFiles])].sort();
+  if (all.length === 0) {
+    failed = true;
+    process.stderr.write('[FAIL] pdf-parse-core: source directories are empty\n');
+  } else {
+    const pdfDrifted = [];
+    for (const rel of all) {
+      const aPath = path.join(arxivPdfCore, rel);
+      const jPath = path.join(journalPdfCore, rel);
+      if (!aFiles.has(rel) || !jFiles.has(rel) || !fs.readFileSync(aPath).equals(fs.readFileSync(jPath))) {
+        pdfDrifted.push(rel);
+      }
+    }
+    if (pdfDrifted.length) {
+      failed = true;
+      for (const rel of pdfDrifted) {
+        process.stderr.write(`[FAIL] pdf-parse-core/${rel}: journal-md/vendor/pdf-parse-core/src differs from arxiv-md/packages/pdf-parse-core/src\n`);
+      }
+    } else {
+      process.stdout.write(`[ok]   pdf-parse-core: ${all.length} files match between arxiv-md and journal-md\n`);
+    }
+  }
+}
 if (failed) process.exit(1);
