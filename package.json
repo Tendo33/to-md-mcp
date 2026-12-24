@@ -1,6 +1,6 @@
 {
   "name": "to-md-mcp",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Unified local MCP router, Obsidian Vault bridge, and offline academic converter for zhihu-md, arxiv-md, and journal-md browser extensions.",
   "type": "module",
   "license": "MIT",

@@ -4,8 +4,13 @@ All notable changes to `to-md-mcp` are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-24
+
+### Security
+- The bundled offline conversion code now uses htmlparser2 12.0.0 (was 10.1.0), the version the extensions moved to for published advisories in its dependencies. Tools and options are unchanged.
+
 ### Internal
-- `shared/` gains the preview page the three extensions use to show a note and save part of it (`note-parts.js`, `note-render.js`, `preview-page.js`, `preview.css`). The npm package still has no dependencies; its bundled offline code was rebuilt with the htmlparser2 version the extensions lock (12.0.0). The preview page expects katex 0.18.2 or newer in each extension; older versions have a published advisory.
+- `shared/` gains the preview page the three extensions use to show a note and save part of it (`note-parts.js`, `note-render.js`, `preview-page.js`, `preview.css`). The npm package still has no dependencies. The preview page expects katex 0.18.2 or newer in each extension; older versions have a published advisory.
 
 ## [0.3.0] - 2026-12-23
 
