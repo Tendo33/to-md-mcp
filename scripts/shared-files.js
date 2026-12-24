@@ -17,7 +17,8 @@ const SHARED = [
   'settings-page.js', 'diagnostics.js', 'welcome.js',
   'blob-download.js', 'offscreen-download.js', 'clipboard.js', 'sender-guards.js',
   'unzip.js', 'parsed-pdf.js',
-  'ui-v3.css',
+  'note-parts.js', 'note-render.js', 'preview-page.js',
+  'ui-v3.css', 'preview.css',
 ];
 const PDF_ONLY = new Set(['unzip.js', 'parsed-pdf.js']); // Zhihu has no PDFs
 
