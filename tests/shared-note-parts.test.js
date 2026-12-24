@@ -118,6 +118,8 @@ test('main text keeps chapters that merely mention ethics or funding', () => {
   const back = (titles) => backMatter(titles.map((title, id) => ({ id, title, depth: 0 }))).size;
   assert.equal(back(['AI Ethics Principles', 'Machine Ethics', 'Research Funding and Growth', 'Funding and Growth', 'Peer Review at Scale', 'Reference Models']), 0);
   assert.equal(back(['Online Appendix', 'Technical Appendix', 'Internet Appendix B', 'S1 Appendix', 'Electronic supplementary material', 'Ethics Considerations', 'Selected References', 'Funding/Support']), 8);
+  assert.equal(back(['Supplementary', 'Supplementary Material', 'Supplemental Information', 'Supplementary Data 1', 'Supplementary Table S2', 'B. Supplemental Experiments', 'Supplementary online material']), 7);
+  assert.equal(back(['Supplemental oxygen therapy', 'Supplementary motor area', 'Supplementary feeding in infants']), 0);
   assert.equal(back(['The Vermiform Appendix', 'Technical Details', 'Online Learning']), 0);
   assert.equal(back(['7 References', 'A. Appendix', 'Appendix B Proofs', 'Funding', 'Funding Statement', 'Ethics declarations', 'Competing interests', 'Conflict of Interest', 'VII. Acknowledgments', '参考文献', 'References and notes']), 11);
 });
