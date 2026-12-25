@@ -6,6 +6,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 
 ### Fixed
 - Offline conversion picks up the extension fixes: arXiv theorem and proof titles, and bold or italic text that runs straight into the next word.
+- Offline arXiv conversion returns the title and abstract, marked as partial, for papers whose source only wraps a finished PDF. It used to return an empty note.
 - The arXiv and Zhihu extensions share one time limit for requests (`shared/fetch-timeout.js`), so a silent site cannot leave an export waiting.
 - Settings pages of the three extensions save a text field when the tab is closed while the cursor is still in it, and right after a paste (`shared/settings-page.js`).
 
