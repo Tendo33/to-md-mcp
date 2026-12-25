@@ -11,6 +11,8 @@ All notable changes to `to-md-mcp` are documented in this file.
 - Settings pages of the three extensions save a text field when the tab is closed while the cursor is still in it, and right after a paste (`shared/settings-page.js`).
 - The shared connection code keeps the Firefox background page awake while connected; it used to be closed after 30 seconds without other activity.
 - File names drop invisible characters (zero-width spaces, soft hyphens), as the extensions now do.
+- Offline arXiv conversion keeps tensor index order and words inside formulas, and more formulas render in KaTeX viewers.
+- Pasting text that ends in a space into a settings field (`My `, then typing `Vault`) no longer drops the space.
 
 ## [0.3.1] - 2026-12-24
 
