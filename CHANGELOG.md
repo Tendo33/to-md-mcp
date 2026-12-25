@@ -10,7 +10,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 - The arXiv and Zhihu extensions share one time limit for requests (`shared/fetch-timeout.js`), so a silent site cannot leave an export waiting.
 - Settings pages of the three extensions save a text field when the tab is closed while the cursor is still in it, and right after a paste (`shared/settings-page.js`).
 - The shared connection code keeps the Firefox background page awake while connected; it used to be closed after 30 seconds without other activity.
-- File names drop invisible characters (zero-width spaces, soft hyphens, emoji joiners), as the extensions now do.
+- File names drop invisible characters (zero-width spaces, soft hyphens), as the extensions now do.
 
 ## [0.3.1] - 2026-12-24
 
