@@ -16,6 +16,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 - Offline arXiv conversion keeps tensor index order and words inside formulas, and more formulas render in KaTeX viewers.
 - Pasting text that ends in a space into a settings field (`My `, then typing `Vault`) no longer drops the space.
 - Offline arXiv conversion keeps the words "subscript" and "superscript", no longer turns paragraphs starting with "(1)" into headings, and writes `\mathds` / `\mathbbm` as `\mathbb` so formulas render.
+- Offline arXiv conversion turns tables with line breaks inside cells (`\makecell`) into Markdown tables, and words in the remaining HTML tables no longer stick together.
 
 ## [0.3.1] - 2026-12-24
 
