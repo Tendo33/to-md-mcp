@@ -90,3 +90,7 @@ test('sanitizeFilenameSegment guards Windows reserved names and concurrent overw
     await fs.rm(tmp, { recursive: true, force: true });
   }
 });
+
+test('file names lose invisible format characters', () => {
+  assert.equal(sanitizeFilenameSegment('\u200eco\u00adop\u200b \u{1F468}\u200d\u{1F4BB}'), 'coop \u{1F468}\u{1F4BB}');
+});

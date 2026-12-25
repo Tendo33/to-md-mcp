@@ -23,6 +23,7 @@ const WINDOWS_RESERVED_RE = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$/i;
 export function sanitizeFilenameSegment(input, maxLen = 100) {
   let s = String(input ?? '')
     .normalize('NFKC')
+    .replace(/[\p{Cf}\p{Cs}]/gu, '') // invisible, and impossible to type in a search or a link
     .replace(INVALID_FILENAME_RE, ' ')
     .replace(/\s+/g, ' ')
     .trim()
