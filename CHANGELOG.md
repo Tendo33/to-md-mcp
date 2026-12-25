@@ -5,6 +5,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- The shared download code (`shared/blob-download.js`) waits until the browser has finished the file, so the extensions no longer report a canceled or failed download as saved.
 - Offline conversion picks up the extension fixes: arXiv theorem and proof titles, and bold or italic text that runs straight into the next word.
 - Offline arXiv conversion returns the title and abstract, marked as partial, for papers whose source only wraps a finished PDF. It used to return an empty note.
 - The arXiv and Zhihu extensions share one time limit for requests (`shared/fetch-timeout.js`), so a silent site cannot leave an export waiting.
