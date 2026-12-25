@@ -10,6 +10,10 @@ All notable changes to `to-md-mcp` are documented in this file.
 - The arXiv and Zhihu extensions share one time limit for requests (`shared/fetch-timeout.js`), so a silent site cannot leave an export waiting.
 - Settings pages of the three extensions save a text field when the tab is closed while the cursor is still in it, and right after a paste (`shared/settings-page.js`).
 - Offline conversion picks up the arXiv code listing fix: lines and indentation are kept in a code block. Journal papers get code blocks for PLOS commands and a space between journal name and volume in references.
+- The shared connection code keeps the Firefox background page awake while connected; it used to be closed after 30 seconds without other activity.
+- File names drop invisible characters (zero-width spaces, soft hyphens), as the extensions now do.
+- Offline arXiv conversion keeps tensor index order and words inside formulas, and more formulas render in KaTeX viewers.
+- Pasting text that ends in a space into a settings field (`My `, then typing `Vault`) no longer drops the space.
 
 ## [0.3.1] - 2026-12-24
 

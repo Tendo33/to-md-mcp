@@ -23,6 +23,7 @@ const WINDOWS_RESERVED_RE = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$/i;
 export function sanitizeFilenameSegment(input, maxLen = 100) {
   let s = String(input ?? '')
     .normalize('NFKC')
+    .replace(/(?![\u200c\u200d])[\p{Cf}\p{Cs}]/gu, '') // invisible; the two joiners stay, emoji and Persian need them
     .replace(INVALID_FILENAME_RE, ' ')
     .replace(/\s+/g, ' ')
     .trim()
