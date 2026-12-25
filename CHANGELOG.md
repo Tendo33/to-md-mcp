@@ -6,6 +6,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 
 ### Fixed
 - Offline conversion picks up the extension fixes: arXiv theorem and proof titles, and bold or italic text that runs straight into the next word.
+- The arXiv and Zhihu extensions share one time limit for requests (`shared/fetch-timeout.js`), so a silent site cannot leave an export waiting.
 
 ## [0.3.1] - 2026-12-24
 

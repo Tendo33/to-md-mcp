@@ -16,16 +16,19 @@ const SHARED = [
   'folder-store.js', 'obsidian-uri.js', 'export-jobs.js', 'save-panel.js', 'recent-exports.js',
   'settings-page.js', 'diagnostics.js', 'welcome.js',
   'blob-download.js', 'offscreen-download.js', 'clipboard.js', 'sender-guards.js',
-  'unzip.js', 'parsed-pdf.js',
+  'unzip.js', 'parsed-pdf.js', 'fetch-timeout.js',
   'note-parts.js', 'note-render.js', 'preview-page.js',
   'ui-v3.css', 'preview.css',
 ];
-const PDF_ONLY = new Set(['unzip.js', 'parsed-pdf.js']); // Zhihu has no PDFs
+const NOT_USED_BY = {
+  'zhihu-md': new Set(['unzip.js', 'parsed-pdf.js']), // Zhihu has no PDFs
+  'journal-md': new Set(['fetch-timeout.js']), // its services already carry their own time limits
+};
 
 export const SHARED_FILES = SHARED.map((name) => ({
   name,
   source: path.join(ROOT, 'shared', name),
-  copies: EXTENSIONS.filter((e) => !(e.repo === 'zhihu-md' && PDF_ONLY.has(name))).map((e) => ({
+  copies: EXTENSIONS.filter((e) => !NOT_USED_BY[e.repo]?.has(name)).map((e) => ({
     repo: path.join(WORKSPACE, e.repo),
     file: path.join(WORKSPACE, e.repo, name.endsWith('.css') ? e.css : e.js, name),
   })),
