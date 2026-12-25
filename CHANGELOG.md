@@ -4,6 +4,9 @@ All notable changes to `to-md-mcp` are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- Offline conversion picks up the extension fixes: arXiv theorem and proof titles, and bold or italic text that runs straight into the next word.
+
 ## [0.3.1] - 2026-12-24
 
 ### Security
