@@ -4,6 +4,8 @@ All notable changes to `to-md-mcp` are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-28
+
 ### Fixed
 - Offline conversion picks up the extension fixes: arXiv citations no longer show their number twice, algorithm boxes keep every line, math inside `\mbox{…}` keeps its symbols, and Zhihu formulas ending in `\ ` close properly.
 - The shared download code tells the extensions when a save dialog is open (`onWaiting`), and a dialog left open is no longer treated as a failure that can be retried (`canRetry`).
