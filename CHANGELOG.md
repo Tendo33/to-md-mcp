@@ -5,6 +5,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- Offline conversion picks up the extension fixes: arXiv citations no longer show their number twice, algorithm boxes keep every line, math inside `\mbox{…}` keeps its symbols, and Zhihu formulas ending in `\ ` close properly.
 - The shared download code tells the extensions when a save dialog is open (`onWaiting`), and a dialog left open is no longer treated as a failure that can be retried (`canRetry`).
 - The shared download code (`shared/blob-download.js`) waits until the browser has finished the file, so the extensions no longer report a canceled or failed download as saved.
 - Offline conversion picks up the extension fixes: arXiv theorem and proof titles, and bold or italic text that runs straight into the next word.
