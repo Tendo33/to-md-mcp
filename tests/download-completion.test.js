@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { saveErrorText } from '../shared/save-panel.js';
+import { canRetry, saveErrorText, saveText } from '../shared/save-panel.js';
 
 // Every extension brings its own mcp-identity.js, so the module runs from a copy next to a stand-in
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'to-md-download-'));
@@ -144,4 +144,28 @@ test('downloadBlob also waits for its fallback; waitForSave: false only waits fo
   await assert.rejects(wait, { code: 'folder_full' });
 
   assert.equal(await dl.downloadBlob(new Blob(['a']), 'a.md', async () => downloads.start(7), { waitForSave: false }), 7);
+});
+
+test('an open save dialog is announced once; a file saved right away is not', async () => {
+  const downloads = fakeDownloads();
+  let waiting = 0;
+  const onWaiting = () => { waiting += 1; };
+  downloads.start(1);
+  const quick = waitForDownload(1, { downloads, onWaiting, noticeMs: 10 });
+  downloads.end(1, 'complete');
+  await quick;
+  await tick(20);
+  assert.equal(waiting, 0);
+
+  downloads.start(2);
+  const open = waitForDownload(2, { downloads, onWaiting, noticeMs: 10 });
+  await tick(30);
+  assert.equal(waiting, 1);
+  downloads.end(2, 'complete');
+  await open;
+  for (const lang of ['zh', 'en']) assert.ok(saveText(lang)('saving_progress'));
+});
+
+test('no Retry while the save dialog is open: it would save a second copy', () => {
+  assert.deepEqual(['download_pending', 'folder_none', 'download_canceled', 'save_failed'].map(canRetry), [false, false, true, true]);
 });
