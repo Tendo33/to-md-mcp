@@ -4,6 +4,9 @@ All notable changes to `to-md-mcp` are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- `shared/` now holds the whole interface of the three extensions: stylesheets (`ui.css`, `popup.css`, `settings.css`, `preview.css`, `welcome.css`), the popup, settings and preview shells (`popup-app.js`, `settings-app.js`, `preview-page.js`), the page button and card (`page-ui.js`), the toolbar badge (`toolbar.js`) and small DOM helpers (`ui-dom.js`). `ui-v3.css` and `settings-page.js` are gone. Nothing changes for the gateway itself.
+
 ## [0.3.2] - 2026-12-28
 
 ### Fixed

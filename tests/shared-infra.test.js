@@ -11,7 +11,7 @@ import {
   isTrustedHostSender,
 } from '../shared/sender-guards.js';
 import { copyText, copyTextLater, writeClipboard } from '../shared/clipboard.js';
-import { initSegmentedIndicators } from '../shared/settings-page.js';
+import { BADGE, paintBadge, shortcutOf, withShortcut } from '../shared/toolbar.js';
 
 const SHARED = fileURLToPath(new URL('../shared/', import.meta.url));
 
@@ -161,7 +161,7 @@ test('copyTextLater falls back on ClipboardItem throw/reject and propagates prod
 });
 
 test('createMcpSettingsController supports Promise-only storage, awaits copyConfig regen, and disposes timers', async (t) => {
-  const loadMod = await stageShared(t, ['mcp-panel.js', 'mcp-protocol.js', 'clipboard.js']);
+  const loadMod = await stageShared(t, ['mcp-panel.js', 'mcp-protocol.js', 'clipboard.js', 'ui-dom.js']);
   const { createMcpSettingsController } = await loadMod('mcp-panel.js');
 
   const prevNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
@@ -179,6 +179,8 @@ test('createMcpSettingsController supports Promise-only storage, awaits copyConf
       checked: false,
       textContent: '',
       dataset: {},
+      setAttribute() {},
+      removeAttribute() {},
       classList: {
         toggle: (cls, force) => {
           if (force === undefined) {
@@ -343,52 +345,24 @@ test('blob-download rethrows real offscreen error without fallback, cleans up on
   s3.dispose();
 });
 
-test('initSegmentedIndicators aligns styles, is idempotent per doc, and disposes cleanly', () => {
-  const prevRO = globalThis.ResizeObserver;
-  let roCount = 0;
-  let disconnected = 0;
-  globalThis.ResizeObserver = class FakeResizeObserver {
-    constructor(cb) { this.cb = cb; roCount += 1; }
-    observe() {}
-    disconnect() { disconnected += 1; }
-  };
+test('toolbar: every state has its own sign, a closed tab is ignored, titles name the shortcut only when one is set', async () => {
+  assert.equal(new Set(Object.values(BADGE).map((b) => b.text)).size, 4);
+  const calls = [];
+  const action = { setBadgeText: async (o) => calls.push(o), setBadgeBackgroundColor: async () => {} };
+  await paintBadge(action, 7, 'error');
+  await paintBadge(action, 7);
+  await paintBadge(action, undefined, 'success');
+  assert.deepEqual(calls, [{ tabId: 7, text: '×' }, { tabId: 7, text: '' }, { text: '✓' }]);
+  await paintBadge({ setBadgeBackgroundColor: async () => { throw new Error('No tab'); } }, 7, 'running');
+  await paintBadge(undefined, 7, 'running');
 
-  const styles = new Map();
-  const classes = new Set();
-  const label = { offsetLeft: 12, offsetWidth: 84 };
-  let removedChange = 0;
-  let removedResize = 0;
-  const group = {
-    style: { setProperty: (k, v) => styles.set(k, v) },
-    classList: { add: (c) => classes.add(c) },
-    querySelector: () => ({ closest: () => label }),
-    addEventListener() {},
-    removeEventListener() { removedChange += 1; },
-  };
-  const doc = {
-    defaultView: {
-      addEventListener() {},
-      removeEventListener() { removedResize += 1; },
-    },
-    querySelectorAll: () => [group],
-  };
-
-  try {
-    const sync1 = initSegmentedIndicators(doc);
-    const sync2 = initSegmentedIndicators(doc);
-    assert.equal(sync1, sync2);
-    assert.equal(roCount, 1);
-    assert.equal(styles.get('--seg-x'), '12px');
-    assert.equal(styles.get('--seg-w'), '84px');
-    assert.equal(classes.has('has-indicator'), true);
-
-    sync1.dispose();
-    assert.equal(disconnected, 1);
-    assert.equal(removedChange, 1);
-    assert.equal(removedResize, 1);
-  } finally {
-    globalThis.ResizeObserver = prevRO;
-  }
+  const commands = { getAll: async () => [{ name: 'save', shortcut: 'Alt+S' }, { name: 'copy' }] };
+  assert.equal(await shortcutOf(commands, 'save'), 'Alt+S');
+  assert.equal(await shortcutOf(commands, 'copy'), '');
+  assert.equal(await shortcutOf(undefined, 'save'), '');
+  assert.equal(withShortcut('导出本页', 'Alt+S'), '导出本页（Alt+S）');
+  assert.equal(withShortcut('Export', 'Alt+S'), 'Export (Alt+S)');
+  assert.equal(withShortcut('Export', ''), 'Export');
 });
 
 test('downloadViaApi prefers blob: URLs over data: URLs (Firefox), handles 0-arity wrappers, and revokes on completion', async (t) => {
@@ -501,8 +475,8 @@ test('watchJob ignores updates for other tabs and stamps finishedAt on stale int
   stop();
 });
 
-test('createMcpSettingsController refreshes sidebar status on load and blocks copying invalid token config', async (t) => {
-  const loadMod = await stageShared(t, ['mcp-panel.js', 'mcp-protocol.js', 'clipboard.js']);
+test('createMcpSettingsController refreshes the status on load and blocks copying invalid token config', async (t) => {
+  const loadMod = await stageShared(t, ['mcp-panel.js', 'mcp-protocol.js', 'clipboard.js', 'ui-dom.js']);
   const { createMcpSettingsController } = await loadMod('mcp-panel.js');
 
   const prevNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
@@ -519,6 +493,8 @@ test('createMcpSettingsController refreshes sidebar status on load and blocks co
       checked: false,
       textContent: '',
       dataset: {},
+      setAttribute() {},
+      removeAttribute() {},
       focus() {},
       classList: {
         add: (c) => classes.add(c),
@@ -538,7 +514,7 @@ test('createMcpSettingsController refreshes sidebar status on load and blocks co
     mcpVaultSubdir: makeEl({ value: '' }),
     'mcp-config-json': makeEl(),
     'mcp-copy-config': makeEl(),
-    'sidebar-mcp-dot': makeEl(),
+    'mcp-status-banner': makeEl(),
     'panel-advanced': makeEl(), // NOT active on initial load
   };
   let copyFailed = 0;
@@ -558,8 +534,8 @@ test('createMcpSettingsController refreshes sidebar status on load and blocks co
   try {
     controller.bind();
     await controller.load();
-    // Initial load refreshes status even when panel-advanced is inactive so sidebar dot lights up
-    assert.equal(elements['sidebar-mcp-dot'].dataset.state, 'connected');
+    // Loading refreshes the status even while its section is not the open one
+    assert.equal(elements['mcp-status-banner'].dataset.state, 'connected');
 
     // Invalid token must not trigger "Saved" toast or copy placeholder config
     elements.mcpToken.value = 'short';
