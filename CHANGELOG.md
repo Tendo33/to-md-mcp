@@ -16,6 +16,8 @@ All notable changes to `to-md-mcp` are documented in this file.
 - `shared/` now holds the whole interface of the three extensions: stylesheets (`ui.css`, `popup.css`, `settings.css`, `preview.css`, `welcome.css`), the popup, settings and preview shells (`popup-app.js`, `settings-app.js`, `preview-page.js`), the page button and card (`page-ui.js`), the toolbar badge (`toolbar.js`) and small DOM helpers (`ui-dom.js`). `ui-v3.css` and `settings-page.js` are gone. Nothing changes for the gateway itself.
 
 ### Fixed
+- `convert_offline`: pages of the journal sites journal-md supports are read with that site's own rules when `url` is given, so headings, citations, references and formulas are kept. What the page itself does not hold is listed in the quality report. A web page that mentions XML namespaces is no longer mistaken for JATS XML.
+- Offline JATS conversion keeps figures nested inside a figure (eLife supplements).
 - Offline conversion no longer fails on a page that has a `<canvas>` on it.
 
 ## [0.3.2] - 2026-12-28

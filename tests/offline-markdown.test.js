@@ -94,6 +94,21 @@ test('plain web HTML keeps headings, tables, math and code without site-specific
   assert.doesNotMatch(content, /Menu/);
 });
 
+test('a journal page is read with the rules of its site, and says what the page did not hold', () => {
+  const page = (math) => `<html xmlns:xlink="x"><head><title>Tab title</title></head><body><main><h1 class="content-header__title">Neurons</h1><div class="main-content-grid"><section class="article-section"><h2>Results</h2>
+    <article xmlns:xlink="x"></article><div class="article-section__body"><p>At ${math} it fires.</p></div></section></div></main></body></html>`;
+  const url = 'https://elifesciences.org/articles/95607';
+  const whole = convertOfflineContent({ url, content: page('<math><mi>t</mi><mo>=</mo><mn>5</mn></math>') });
+  assert.deepEqual([whole.title, whole.source, whole.metadata.doi], ['Neurons', 'journal', '10.7554/eLife.95607']);
+  assert.match(whole.content, /## Results[\s\S]*At \$t=5\$ it fires\./);
+  assert.deepEqual(whole.integrity, { complete: true, warnings: [] });
+  const drawn = convertOfflineContent({ url, content: page('<mjx-container class="MathJax" jax="CHTML"><mjx-math><mjx-c>t</mjx-c></mjx-math></mjx-container>') });
+  assert.equal(drawn.integrity.complete, false);
+  assert.match(drawn.integrity.warnings[0], /^1 formula\(s\) could not be read/);
+  // A page with no article text on it still goes through the general rules
+  assert.match(convertOfflineContent({ url, content: '<html><body><p>Not found here</p></body></html>' }).content, /Not found here/);
+});
+
 test('saved Zhihu HTML uses the extension rules for title, author, math and code', () => {
   const { title, content, filename } = convertOfflineContent({
     format: 'zhihu_html',
