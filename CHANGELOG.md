@@ -14,6 +14,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 - `shared/note-ask.js` picks the sections of a note that a question needs and writes the text to paste into an AI.
 
 ### Changed
+- Offline conversion keeps the heading and place of “Code availability”; `shared/note-parts.js` and `shared/note-ask.js` know it as back matter.
 - `shared/popup-app.js`: `app.run()` takes `stop: true`, `counted` and `aim`; `askToRead()` can wait for the page's own answer after a cancel.
 - `shared/`: a question under way names the site that opens next; the popup turns off what leads elsewhere while it has to stay open.
 - `shared/popup-app.js`, `shared/page-ask.js`: asking again with `files` copies the question and opens those files beside the AI site; `app.asking` names the question under way. `askText()` takes `attached`.
