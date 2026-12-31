@@ -5,6 +5,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 ## [Unreleased]
 
 ### Added
+- After a question about several tabs, the popup says how many of them are incomplete, and the buttons for exporting, copying and picking parts say that they are about this tab only.
 - `shared/popup-app.js`: a small action can say beside it what it is for (`when`). It is shown only where there is room left over, so it never pushes anything else out.
 - `shared/ai-sites.js`: a file that is the page itself is not opened a second time next to the AI site.
 - Plainer words in the shared popup and page card: the images option says it is for exports only, and the card names the question it is preparing.
