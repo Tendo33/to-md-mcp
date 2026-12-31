@@ -56,6 +56,8 @@ test('the text for the AI has the question, the excerpt and what is missing', ()
   assert.match(text, /没有带上的部分：.*4 Limitations.*References/);
   const all = new Set(PAPER.parts.map((part) => part.id));
   assert.deepEqual(leftOut(PAPER.parts, all), []);
+  assert.match(askText({ parts: PAPER.parts, kept, body: 'x', question: 'q', lang: 'en', attached: true }), /^q\n\nThe full text is in the attached file/);
+  assert.doesNotMatch(text, /附件/);
   assert.ok(!/excerpt/.test(askText({ parts: PAPER.parts, kept: all, body: 'x', question: 'q', lang: 'en' })));
 });
 
