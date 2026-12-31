@@ -442,7 +442,7 @@ test('downloadViaApi prefers blob: URLs over data: URLs (Firefox), handles 0-ari
 });
 
 test('watchJob ignores updates for other tabs and stamps finishedAt on stale interrupted jobs', async (t) => {
-  const loadMod = await stageShared(t, ['export-jobs.js']);
+  const loadMod = await stageShared(t, ['export-jobs.js', 'cancel.js']);
   const { JOBS_KEY, watchJob } = await loadMod('export-jobs.js');
 
   const listeners = new Set();
