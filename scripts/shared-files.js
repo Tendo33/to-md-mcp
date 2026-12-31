@@ -13,7 +13,7 @@ const EXTENSIONS = [
 
 const SHARED = [
   'mcp-protocol.js', 'mcp-connection.js', 'mcp-panel.js',
-  'folder-store.js', 'obsidian-uri.js', 'export-jobs.js', 'cancel.js', 'save-panel.js', 'recent-exports.js',
+  'folder-store.js', 'obsidian-uri.js', 'export-jobs.js', 'cancel.js', 'remedy.js', 'save-panel.js', 'recent-exports.js',
   'diagnostics.js', 'welcome.js',
   'blob-download.js', 'offscreen-download.js', 'clipboard.js', 'sender-guards.js',
   'unzip.js', 'parsed-pdf.js', 'fetch-timeout.js',

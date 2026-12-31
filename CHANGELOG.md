@@ -5,6 +5,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `shared/remedy.js`: what can be done when part of a note is missing from the text. A page names a `fix` (read again, pictures, a PDF, a page to visit first) and the popup, the page card and the preview draw the buttons; `openAiSite()` can open files beside the AI site.
 - `shared/cancel.js`: an export, a copy or a question can be stopped half-way. `createJobRunner()` gains `cancel()`, and its work gets `{ signal, commit }`: `commit()` comes right before anything is written.
 - `shared/page-ask.js` asks an AI from the web page, next to the round button; `shared/ai-sites.js` lists the sites and lets the background open one that a page names.
 - `shared/ask-many.js` finds the other notes open in the window and reads them, so the popup can ask about several at once.
