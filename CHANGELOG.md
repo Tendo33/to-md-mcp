@@ -5,6 +5,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `shared/page-ask.js` asks an AI from the web page, next to the round button; `shared/ai-sites.js` lists the sites and lets the background open one that a page names.
 - `shared/ask-many.js` finds the other notes open in the window and reads them, so the popup can ask about several at once.
 - `shared/ask-box.js` is the question panel of the popup and the preview page.
 - `shared/note-ask.js` picks the sections of a note that a question needs and writes the text to paste into an AI.

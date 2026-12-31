@@ -17,7 +17,7 @@ const SHARED = [
   'diagnostics.js', 'welcome.js',
   'blob-download.js', 'offscreen-download.js', 'clipboard.js', 'sender-guards.js',
   'unzip.js', 'parsed-pdf.js', 'fetch-timeout.js',
-  'note-parts.js', 'note-ask.js', 'ask-box.js', 'ask-many.js', 'note-render.js', 'preview-page.js',
+  'note-parts.js', 'note-ask.js', 'ai-sites.js', 'ask-box.js', 'page-ask.js', 'ask-many.js', 'note-render.js', 'preview-page.js',
   'ui-dom.js', 'page-ui.js', 'toolbar.js', 'popup-app.js', 'settings-app.js',
   'ui.css', 'popup.css', 'settings.css', 'preview.css', 'welcome.css',
 ];
