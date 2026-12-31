@@ -58,3 +58,24 @@ test('the text for the AI has the question, the excerpt and what is missing', ()
   assert.deepEqual(leftOut(PAPER.parts, all), []);
   assert.ok(!/excerpt/.test(askText({ parts: PAPER.parts, kept: all, body: 'x', question: 'q', lang: 'en' })));
 });
+
+test('several papers: results are not pushed out by a long discussion, and each paper keeps to its room', () => {
+  const words = (n) => 'Filler text about nothing in particular. '.repeat(n);
+  const scores = `| Model | Score |\n| --- | --- |\n${'| ours | 71.5 |\n'.repeat(70)}`;
+  const paper = splitNote([
+    '# T', '## Abstract', 'Short.', '## 1 Introduction', words(100), '## 2 Method', 'Overview.', '### 2.1 Model', words(80), '### 2.2 Training details', `Learning rate 0.1, batch size 64.\n\n${scores}`,
+    '## 3 Results', 'Below.', '### 3.1 Main comparison', `Ours is better than all others, 71.5% against 60.2%. ${words(80)}`, '### 3.2 Gallery', words(500),
+    '## 4 Discussion', words(100), '### 4.1 History', words(600), '### 4.2 Limitations', words(60), '## 5 Conclusion', 'It works.', '## References', words(20), '## Appendix A More results', words(400),
+  ].join('\n\n'));
+  const size = (kept) => paper.parts.filter((part) => kept.has(part.id)).reduce((sum, part) => sum + part.text.length, 0);
+  const of = (preset) => { const { kept } = partsFor(paper, { preset, total: 5 }); assert.ok(size(kept) < 42000, `${preset} ${size(kept)}`); return paper.parts.filter((part) => kept.has(part.id)).map((part) => part.title); };
+  const compare = of('compare');
+  // 2.2 holds the main scores although its heading speaks of training
+  for (const title of ['Abstract', '1 Introduction', '2.1 Model', '2.2 Training details', '3.1 Main comparison', '5 Conclusion']) assert.ok(compare.includes(title), title);
+  for (const title of ['4.1 History', 'References', 'Appendix A More results']) assert.ok(!compare.includes(title), title);
+  const clash = of('clash');
+  for (const title of ['1 Introduction', '3.1 Main comparison', '4.2 Limitations']) assert.ok(clash.includes(title), title);
+  const first = of('first');
+  assert.ok(first.includes('1 Introduction') && !first.includes('3.1 Main comparison'));
+  assert.ok(size(partsFor(paper, { preset: 'compare', total: 2 }).kept) > size(partsFor(paper, { preset: 'compare', total: 5 }).kept) + 10000, 'two papers bring more of each');
+});

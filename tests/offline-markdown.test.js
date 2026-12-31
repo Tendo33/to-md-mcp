@@ -119,3 +119,8 @@ test('the JATS XML parser resolves prefixes and internal entities, and rejects m
     assert.equal(parse(bad).getElementsByTagName('parsererror').length, 1, bad);
   }
 });
+
+test('a page with a canvas on it converts offline', () => {
+  const html = `<html><head><title>A title</title></head><body><article><h1>A title</h1><h2>Results</h2><p>${'Words that matter. '.repeat(40)}</p><canvas id="chart"></canvas><p>After the chart.</p></article></body></html>`;
+  assert.match(convertOfflineContent({ content: html, url: 'https://www.mdpi.com/2227-7390/11/12/2608' }).content, /Words that matter[\s\S]*After the chart/);
+});

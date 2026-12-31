@@ -41,12 +41,12 @@ test('a sleeping tab is loaded again first; one that never finishes says so', as
 });
 
 test('several notes as one text: numbered, named, each with its own gaps', () => {
-  const long = 'Filler text about nothing in particular. '.repeat(500);
+  const long = 'Filler text about nothing in particular. '.repeat(800);
   const paper = (name) => `---\nurl: x\n---\n\n# ${name}\n\n## Abstract\n\nShort ${name}.\n\n## 2 Method\n\n${long}\n\n## 3 Results\n\n${long}\n\n## References\n\n1. Someone\n`;
   const text = askManyText([{ markdown: paper('One') }, { markdown: paper('Two') }, { markdown: 'no heading, short', title: 'Three', by: '某人' }], { preset: 'compare' }, { question: PRESETS.compare.ask.zh });
   assert.ok(text.startsWith(PRESETS.compare.ask.zh));
   assert.deepEqual(text.match(/^=====.*$/gm), ['===== 第 1 篇，共 3 篇：One =====', '===== 第 2 篇，共 3 篇：Two =====', '===== 第 3 篇，共 3 篇：Three（某人） =====']);
-  assert.equal(text.match(/没有带上的部分：3 Results；References/g).length, 2);
+  assert.equal(text.match(/没有带上的部分：2 Method；References/g).length, 2);
   assert.ok(text.includes('Short Two.') && text.includes('no heading, short') && !text.includes('Someone'));
   assert.match(askManyText([{ markdown: 'a' }, { markdown: 'b' }], { question: 'q' }, { question: 'q', lang: 'en' }), /^q\n\nThere are 2 texts below.*\n\n===== Text 1 of 2: /);
   for (const preset of [...ASKS.papers, ...ASKS.posts]) assert.ok(PRESETS[preset]);
