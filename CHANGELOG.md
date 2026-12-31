@@ -13,6 +13,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 - `shared/note-ask.js` picks the sections of a note that a question needs and writes the text to paste into an AI.
 
 ### Changed
+- `shared/preview-page.js`: a part that is left out can be opened and read without ticking it; sub-parts of a left-out chapter fold into its line; the summary names both the picked and the whole size. `Preview & pick` is now `View & pick parts / answers / items`, and `Images` is `Save images`.
 - `shared/popup-app.js`: a page may bring a `notice`, drawn as a block above the export button before anything is clicked.
 - `shared/`: `previewText(lang, kind)` names what there is to pick from (answers, items, parts); notes from other tabs can say what kind of page they are (`what`).
 - `shared/`: the popup is rearranged; `createAskBox({ rows: true })` puts one question on a line and shows progress there.
