@@ -12,6 +12,7 @@ test('open notes: each once, without the current one, other sites or tabs that c
   const { self, others } = await openNotes(tabs[0], sibling);
   assert.equal(self.key, 'paper1');
   assert.deepEqual(others.map((x) => x.tab.id), [1, 7]);
+  assert.ok(!(await openNotes(tabs[0], sibling, [others[0].key])).others.some((x) => x.key === others[0].key)); // the same article on another site
   assert.deepEqual((await openNotes(tabs[2], sibling)).others, []); // a page that is not a note itself takes none along
   tabsOf(Array.from({ length: 30 }, (_, id) => ({ id, url: `paper-${id}` })));
   assert.equal((await openNotes({ id: 0, url: 'paper-0' }, sibling)).others.length, MOST);
