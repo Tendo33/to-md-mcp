@@ -11,6 +11,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 - `shared/note-ask.js` picks the sections of a note that a question needs and writes the text to paste into an AI.
 
 ### Changed
+- `shared/popup-app.js`: a page may bring a `notice`, drawn as a block above the export button before anything is clicked.
 - `shared/`: `previewText(lang, kind)` names what there is to pick from (answers, items, parts); notes from other tabs can say what kind of page they are (`what`).
 - `shared/`: the popup is rearranged; `createAskBox({ rows: true })` puts one question on a line and shows progress there.
 - `shared/note-ask.js`: questions about several papers bring the introduction and the results too, and share the length of one message between the papers.
