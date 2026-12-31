@@ -29,6 +29,15 @@ test('what was not fetched is read again first; signing in comes before that', (
   assert.deepEqual(actions.map((x) => Boolean(x.main)), [true, false, false]);
 });
 
+test('text that can be asked about as it is: the site alone comes first, the PDF is an extra', () => {
+  const fix = { what: 'pdf', urls: [PDF], enough: true };
+  assert.deepEqual(labels(fix), ['打开 Claude', '打开 Claude 和 PDF']);
+  assert.deepEqual(labels(fix, { site: '', lang: 'en' }), ['Open the PDF']);
+  assert.equal(remedies(fix, { lang: 'zh', text: '', site: 'Claude', open() {} }).hint, '');
+  assert.equal(joinFixes([fix, fix]).enough, true);
+  assert.equal(joinFixes([fix, { what: 'pdf', urls: [PDF] }]).enough, undefined);
+});
+
 test('several notes: one PDF each; pictures and PDFs are not mixed', () => {
   assert.deepEqual(joinFixes([null, { what: 'pictures', urls: [A] }, { again: true, what: 'pdf', urls: [PDF] }]), { again: true, what: 'pdf', urls: [PDF] });
   assert.deepEqual(joinFixes([{ what: 'pictures', urls: [A] }, { what: 'pictures', urls: [B] }]), { again: false, what: 'pictures', urls: [A, B] });
