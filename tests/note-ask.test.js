@@ -49,8 +49,9 @@ test('short notes and lists of answers are never cut', () => {
 
 test('the text for the AI has the question, the excerpt and what is missing', () => {
   const { kept } = partsFor(PAPER, { preset: 'redo' });
-  const text = askText({ parts: PAPER.parts, kept, body: joinNote(PAPER, kept), question: PRESETS.redo.zh });
+  const text = askText({ parts: PAPER.parts, kept, body: joinNote(PAPER, kept), question: '我想复现' });
   assert.ok(text.startsWith('我想复现\n\n---\n\n# A paper'));
+  for (const { ask } of Object.values(PRESETS)) assert.ok(ask.zh && ask.en);
   assert.match(askText({ parts: PAPER.parts, kept, body: 'x', question: 'q', lang: 'zh-CN' }), /以上是节选/);
   assert.match(text, /没有带上的部分：.*4 Limitations.*References/);
   const all = new Set(PAPER.parts.map((part) => part.id));
