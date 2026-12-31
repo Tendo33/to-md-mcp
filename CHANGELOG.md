@@ -17,6 +17,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 
 ### Fixed
 - `convert_offline`: pages of the journal sites journal-md supports are read with that site's own rules when `url` is given, so headings, citations, references and formulas are kept. What the page itself does not hold is listed in the quality report. A web page that mentions XML namespaces is no longer mistaken for JATS XML.
+- Offline arXiv conversion links to figures drawn on the web page itself (TikZ, commutative diagrams) and lists the text in them, instead of leaving loose words.
 - Offline JATS conversion keeps figures nested inside a figure (eLife supplements).
 - Offline conversion no longer fails on a page that has a `<canvas>` on it.
 
