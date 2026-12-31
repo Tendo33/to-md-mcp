@@ -29,6 +29,14 @@ test('reading: three at a time, in order, and one failure does not stop the rest
   assert.deepEqual([seen[0], seen.at(-1)], ['0/6', '6/6']);
 });
 
+test('the current note cannot be read: said at once, the others are not waited for', async () => {
+  const tabs = [1, 2].map((id) => ({ id, status: 'complete' }));
+  tabsOf(tabs);
+  let told = 0;
+  const got = await readMany(tabs.map((tab) => ({ tab })), { readSelf: async () => ({ ok: false, code: 'x' }), readOther: () => new Promise(() => {}), onRead() {}, onSelfLost: () => { told += 1; } });
+  assert.deepEqual([got.self.code, told], ['x', 1]);
+});
+
 test('a sleeping tab is loaded again first; one that never finishes says so', async () => {
   const tab = { id: 1, status: 'unloaded', discarded: true };
   let reloads = 0;
