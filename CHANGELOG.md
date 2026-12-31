@@ -5,6 +5,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `shared/time-left.js` says about how long something will still take, only when steps come at a steady pace; the popup and the page card use it.
 - `shared/unasked.js` keeps a question that has not reached an AI yet in `chrome.storage.session`, by every id of the note; `createAskBox().resume()` offers it again in the popup and on the page.
 - `shared/remedy.js`: what can be done when part of a note is missing from the text. A page names a `fix` (read again, pictures, a PDF, a page to visit first) and the popup, the page card and the preview draw the buttons; `openAiSite()` can open files beside the AI site.
 - `shared/cancel.js`: an export, a copy or a question can be stopped half-way. `createJobRunner()` gains `cancel()`, and its work gets `{ signal, commit }`: `commit()` comes right before anything is written.
