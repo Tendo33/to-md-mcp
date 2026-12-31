@@ -5,6 +5,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `shared/ai-sites.js`: a file that is the page itself is not opened a second time next to the AI site.
 - Plainer words in the shared popup and page card: the images option says it is for exports only, and the card names the question it is preparing.
 - `shared/time-left.js` says about how long something will still take, only when steps come at a steady pace; the popup and the page card use it.
 - `shared/unasked.js` keeps a question that has not reached an AI yet in `chrome.storage.session`, by every id of the note; `createAskBox().resume()` offers it again in the popup and on the page.
