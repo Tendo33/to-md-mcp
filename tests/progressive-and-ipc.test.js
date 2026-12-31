@@ -51,6 +51,8 @@ test('journal notices are said in words: what is missing makes the text incomple
   const whole = report({ code: 'pubmed_fulltext' });
   assert.equal(whole.complete, true);
   assert.deepEqual(whole.warnings, []);
+  const free = report({ code: 'abstract_only', looked: 'yes', openVersions: [{ url: 'https://repo.test/1', pdfUrl: 'https://repo.test/1.pdf' }] });
+  assert.ok(free.warnings.some((w) => w.includes('https://repo.test/1.pdf')), 'an AI is told where the free copy is');
   const other = report({ code: 'open_version', kind: 'preprint', url: 'https://x.test/p' });
   assert.equal(other.complete, true);
   assert.match(other.warnings[0], /preprint.*https:\/\/x\.test\/p/);

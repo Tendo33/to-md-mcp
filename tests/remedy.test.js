@@ -32,6 +32,10 @@ test('what was not fetched is read again first; signing in comes before that', (
 test('several notes: one PDF each; pictures and PDFs are not mixed', () => {
   assert.deepEqual(joinFixes([null, { what: 'pictures', urls: [A] }, { again: true, what: 'pdf', urls: [PDF] }]), { again: true, what: 'pdf', urls: [PDF] });
   assert.deepEqual(joinFixes([{ what: 'pictures', urls: [A] }, { what: 'pictures', urls: [B] }]), { again: false, what: 'pictures', urls: [A, B] });
+  const free = joinFixes([{ what: 'pdf', urls: [PDF] }, { what: 'fulltext', urls: ['https://repo.test/1'] }]); // one paper came with only its abstract
+  assert.deepEqual(free, { again: false, what: 'fulltext', urls: [PDF, 'https://repo.test/1'] });
+  assert.deepEqual(labels(free), ['打开 Claude 和 2 篇免费全文', '只打开 Claude']);
+  assert.deepEqual(labels({ what: 'fulltext', urls: [PDF] }, { lang: 'en', site: '' }), ['Open the free full text']);
 });
 
 test('the files open behind the AI site and before it, in order; a page can only name web pages', async () => {

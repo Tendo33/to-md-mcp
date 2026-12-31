@@ -21,6 +21,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 - `shared/` now holds the whole interface of the three extensions: stylesheets (`ui.css`, `popup.css`, `settings.css`, `preview.css`, `welcome.css`), the popup, settings and preview shells (`popup-app.js`, `settings-app.js`, `preview-page.js`), the page button and card (`page-ui.js`), the toolbar badge (`toolbar.js`) and small DOM helpers (`ui-dom.js`). `ui-v3.css` and `settings-page.js` are gone. Nothing changes for the gateway itself.
 
 ### Fixed
+- Journal exports with `allow_abstract` look for a free full text first, and the warning names where a free copy is. `shared/remedy.js` knows `fulltext`: a page with a free copy of the whole article.
 - Journal articles read through the extension: missing formulas and tables are now said in words and mark the document incomplete, so the offline sources are tried as well. Before, the warnings read `[object Object]` and the document counted as complete.
 - `convert_offline`: pages of the journal sites journal-md supports are read with that site's own rules when `url` is given, so headings, citations, references and formulas are kept. What the page itself does not hold is listed in the quality report. A web page that mentions XML namespaces is no longer mistaken for JATS XML.
 - Offline arXiv conversion links to figures drawn on the web page itself (TikZ, commutative diagrams) and lists the text in them, instead of leaving loose words.

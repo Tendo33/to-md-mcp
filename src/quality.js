@@ -18,7 +18,7 @@ const NOTICES = {
   figure_cut: { lost: true, text: () => 'Some figures are incomplete: an extra figure is missing or a long caption is cut short.' },
   equation_image: { lost: true, text: () => 'Some equations only exist as images and are not readable in the text.' },
   table_image: { lost: true, text: (n) => `${n.count || 'Some'} table(s) only exist as images and are not readable in the text.` },
-  abstract_only: { text: () => 'Only the abstract is available.' },
+  abstract_only: { text: (n) => { const free = n.openVersions?.[0]; return free ? `Only the abstract is available here. A free full text is at ${free.pdfUrl || free.url}` : n.looked === 'network' ? 'Only the abstract is available. The search for a free full text could not connect; try again.' : 'Only the abstract is available.'; } },
   open_version: { text: (n) => `The full text is ${n.kind === 'preprint' ? 'a preprint' : n.version === 'acceptedVersion' ? 'the author manuscript' : 'a free copy'} and may differ from the published article${n.url ? `: ${n.url}` : '.'}` },
   // where the text came from is in `route`; nothing is wrong
   jats_fallback: {}, pubmed_fulltext: {}, elsevier_fulltext: {}, elsevier_fallback: {},
