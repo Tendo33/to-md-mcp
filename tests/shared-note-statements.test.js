@@ -39,6 +39,6 @@ test('words that are also part of a method count only beside another statement',
 });
 
 test('who the authors are, as PDFs of BMJ and BMC name it', () => {
-  assert.equal(backMatter(outline('Author affiliations', 'Author details', 'ORCID iDs', 'Collaborators', 'Map disclaimer', 'Correction notice', 'Ethical statement', 'Consent to publish', 'Ethical approval and consent to participate')).size, 9);
+  assert.equal(backMatter(outline('Author affiliations', 'Author details', 'Article information', 'ORCID iDs', 'Collaborators', 'Map disclaimer', 'Correction notice', 'Ethical statement', 'Consent to publish', 'Ethical approval and consent to participate')).size, 10);
   assert.equal(backMatter(outline('Affiliation networks', 'Collaborators in care', 'Author details in citation data')).size, 0);
 });

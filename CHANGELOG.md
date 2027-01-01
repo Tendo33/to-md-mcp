@@ -64,6 +64,8 @@ All notable changes to `to-md-mcp` are documented in this file.
 - `shared/` now holds the whole interface of the three extensions: stylesheets (`ui.css`, `popup.css`, `settings.css`, `preview.css`, `welcome.css`), the popup, settings and preview shells (`popup-app.js`, `settings-app.js`, `preview-page.js`), the page button and card (`page-ui.js`), the toolbar badge (`toolbar.js`) and small DOM helpers (`ui-dom.js`). `ui-v3.css` and `settings-page.js` are gone. Nothing changes for the gateway itself.
 
 ### Fixed
+- `shared/note-parts`: “Article information” counts as back matter.
+- PDFs: the received, accepted and published dates stand in one line at the top of the note. Copyright, citation, editors and correspondence from the first page no longer interrupt the introduction; they are under “Article information” before the references.
 - `shared/cites`: more mentions open their reference: raised ones in square brackets such as [4,7–9], those right after a year or a two-letter name, and both ends of “[11]–[16]”.
 - Journal exports with `allow_abstract` look for a free full text first, and the warning names where a free copy is. `shared/remedy.js` knows `fulltext`: a page with a free copy of the whole article.
 - Journal articles read through the extension: missing formulas and tables are now said in words and mark the document incomplete, so the offline sources are tried as well. Before, the warnings read `[object Object]` and the document counted as complete.
