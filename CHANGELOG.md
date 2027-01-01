@@ -5,6 +5,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 ## [Unreleased]
 
 ### Added
+- Offline arXiv conversion turns the citations of supplementary material with its own reference list into footnotes, as the extension does.
 - Offline arXiv conversion keeps the links the authors wrote, including the DOI and links of every reference; offline journal conversion no longer breaks publisher addresses that hold a DOI.
 - Offline journal conversion keeps tables printed in several blocks, end-of-article footnotes, theorem names, tables inside theorems, book titles in the reference list and the publisher's Highlights, and writes more formulas in a form KaTeX displays, as the extension does.
 - Offline journal conversion links figures and supplementary files to the open copies PMC keeps on AWS, as the extension does; they also show on networks that cannot reach ncbi.nlm.nih.gov.
