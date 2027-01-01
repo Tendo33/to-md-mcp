@@ -64,6 +64,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 - `shared/` now holds the whole interface of the three extensions: stylesheets (`ui.css`, `popup.css`, `settings.css`, `preview.css`, `welcome.css`), the popup, settings and preview shells (`popup-app.js`, `settings-app.js`, `preview-page.js`), the page button and card (`page-ui.js`), the toolbar badge (`toolbar.js`) and small DOM helpers (`ui-dom.js`). `ui-v3.css` and `settings-page.js` are gone. Nothing changes for the gateway itself.
 
 ### Fixed
+- `shared/note-addresses`: DOIs, arXiv numbers, PubMed and PMC numbers and addresses without https can be opened, in the references, in the text and in the card a citation opens. The exported note is not changed.
 - `shared/note-parts`: “Article information” counts as back matter.
 - PDFs: the received, accepted and published dates stand in one line at the top of the note. Copyright, citation, editors and correspondence from the first page no longer interrupt the introduction; they are under “Article information” before the references.
 - `shared/cites`: more mentions open their reference: raised ones in square brackets such as [4,7–9], those right after a year or a two-letter name, and both ends of “[11]–[16]”.
