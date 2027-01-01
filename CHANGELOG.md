@@ -5,6 +5,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `shared/preview-page.js`: a text without sections says that all of it goes along, instead of promising to tick the sections a question needs.
 - Offline arXiv conversion recognises the sections of old plain TeX papers, as the extension does.
 - `shared/popup-app.js`: the line about the right-click menu and the shortcut is hidden on a page with nothing to export. `shared/preview-page.js`: after copying and opening the AI site, the button reads “Copy again” and only copies.
 - `shared/preview-page.js`: `lengthText()` gives the length of a text in characters or words; the sites pass `words` and `countWords` instead of token counts. Plainer words in the shared popup, preview, welcome page and steps.
