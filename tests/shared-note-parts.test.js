@@ -124,4 +124,6 @@ test('main text keeps chapters that merely mention ethics or funding', () => {
   assert.equal(back(['Supplemental oxygen therapy', 'Supplementary motor area', 'Supplementary feeding in infants']), 0);
   assert.equal(back(['The Vermiform Appendix', 'Technical Details', 'Online Learning']), 0);
   assert.equal(back(['7 References', 'A. Appendix', 'Appendix B Proofs', 'Funding', 'Funding Statement', 'Ethics declarations', 'Competing interests', 'Conflict of Interest', 'VII. Acknowledgments', '参考文献', 'References and notes']), 11);
+  assert.equal(back(['Contributors', 'Provenance and peer review', 'Patient consent for publication', 'Institutional Review Board Statement', 'Clinical trial number', 'Declaration of generative AI and AI-assisted technologies in the writing process']), 6);
+  assert.equal(back(['Contributors to soil health', 'Open access and equity', 'Informed consent in practice', 'Patient and public involvement']), 0);
 });

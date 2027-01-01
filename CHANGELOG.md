@@ -5,6 +5,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `shared/note-parts`: “Main text only” also leaves out contributors, consent and ethics statements, peer review notes, trial numbers and AI-use declarations.
 - Preview page: one click keeps a single section. Point at a row in the outline and its length turns into “Only”; a second click brings everything back. Works for answers and list items too, and from the keyboard.
 - `shared/wide-tables`, preview page: a table wider than the text uses the empty margin beside it, then slightly smaller type. One that still does not fit fades at the side where more columns wait, keeps its first column in view, and slides with the arrow keys. Before, the columns on the right were cut off without a sign.
 - `shared/note-render`: “Group / name” in neighbouring header cells is shown as a header of several rows; the note itself is unchanged.
