@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { ASKS, PRESETS, askText, leftOut, partsFor, rolesOf } from '../shared/note-ask.js';
 import { joinNote, splitNote } from '../shared/note-parts.js';
 
-const long = (words) => `${words}. ${'Filler text about nothing in particular. '.repeat(120)}`;
+const long = (words) => `${words}. ${'Filler text about nothing in particular. '.repeat(500)}`;
 const PAPER = splitNote([
   '# A paper', '## Abstract', 'Short.', '## 1 Introduction', long('We begin'),
   '## 2 Method', 'Two steps.', '### 2.1 Reward model', long('The reward model'), '### 2.2 Accuracy of the solver', long('Solver'),
@@ -40,6 +40,27 @@ test('own words find their section, also when a Chinese question meets an Englis
   assert.ok(sure);
   assert.ok(names(kept).includes('2.1 Reward model') && names(kept).includes('2 Method'));
   assert.ok(!names(kept).includes('4 Limitations'));
+});
+
+test('a paper of ordinary length goes along whole; where the data is and who paid comes with a question of one\'s own', () => {
+  const text = (n) => 'Filler text about nothing in particular. '.repeat(n);
+  const paper = (n) => splitNote(['# T', '## Abstract', 'Short.', '## 1 Method', text(n), '## 2 Results', text(n), '## 3 Discussion', text(n), '## Data availability', 'On Zenodo.', '## References', text(20)].join('\n\n'));
+  const titles = ({ parts }, by) => { const { kept } = partsFor({ parts }, by); return parts.filter((part) => kept.has(part.id)).map((part) => part.title); };
+  assert.ok(titles(paper(400), { preset: 'redo' }).includes('2 Results'));
+  for (const n of [400, 900]) {
+    assert.ok(titles(paper(n), { question: 'Where can I download it?' }).includes('Data availability'));
+    assert.ok(titles(paper(n), { preset: 'redo' }).includes('Data availability'));
+    assert.ok(!titles(paper(n), { preset: 'trust' }).includes('Data availability'));
+  }
+});
+
+test('the core idea of a paper whose headings are its findings: those the abstract speaks of', () => {
+  const filler = 'Filler text about nothing in particular. ';
+  const paper = splitNote(['# T', '## Abstract', 'Inhibitory input onto engram neurons rises and explains the forgetting.', '## Introduction', filler.repeat(600), '## Results', 'Below.',
+    '### Engram neurons receive more input', `Inhibitory input onto engram neurons rises, which explains the forgetting. ${filler.repeat(100)}`, '### Body weight is unchanged', filler.repeat(600), '## Discussion', filler.repeat(600), '## References', filler.repeat(50)].join('\n\n'));
+  const { kept } = partsFor(paper, { preset: 'core' });
+  const titles = paper.parts.filter((part) => kept.has(part.id)).map((part) => part.title);
+  assert.ok(titles.includes('Engram neurons receive more input') && !titles.includes('Body weight is unchanged'));
 });
 
 test('a question that matches nothing keeps the main text and says it was not sure', () => {
