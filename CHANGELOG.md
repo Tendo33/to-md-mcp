@@ -5,6 +5,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 ## [Unreleased]
 
 ### Added
+- Offline arXiv conversion keeps bold, italics, code, superscripts, subscripts and outside links in tables with merged cells, as the extension does.
 - Offline arXiv conversion leaves out the logos in front of names in tables, as the extension does.
 - Offline arXiv conversion turns the citations of supplementary material with its own reference list into footnotes, as the extension does.
 - Offline arXiv conversion keeps the links the authors wrote, including the DOI and links of every reference; offline journal conversion no longer breaks publisher addresses that hold a DOI.
