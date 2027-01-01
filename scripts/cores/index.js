@@ -12,6 +12,10 @@ import { createArticle, hasBody } from '../../../journal-md/src/core/article-ir.
 import { parseJats } from '../../../journal-md/src/core/parsers/jats.js';
 import { renderMarkdown } from '../../../journal-md/src/core/render/markdown.js';
 import { buildFilename } from '../../../journal-md/src/core/filename.js';
+import { NOTICE } from '../../../journal-md/src/core/errors.js';
+import { escapeMarkdown, MISSING_FORMULA } from '../../../journal-md/src/core/render/inline.js';
+import { detectSite } from '../../../journal-md/src/core/sites/registry.js';
+import { DOM_ADAPTERS } from '../../../journal-md/src/core/export/pipeline.js';
 import { FastXmlDOMParser } from './xml-dom.js';
 
 export { exportArxivPaper, FastXmlDOMParser };
@@ -75,6 +79,29 @@ export function convertJats({ xml, pmcid = '', url = '', options = {} }) {
   const ir = parseJats(xml, { pmcid, url, DOMParser: FastXmlDOMParser });
   if (!hasBody(ir)) ir.meta.abstractOnly = true;
   return renderArticle(ir, options);
+}
+
+/** An article page of a journal site journal-md knows, read with that site's own rules; null for any other page or one without the article text */
+export function convertJournalHtml({ html, url = '', options = {} }) {
+  const { supported, isArticle, site, ids } = detectSite(url);
+  if (!supported || !isArticle || site.id === 'pubmed') return null;
+  const ir = DOM_ADAPTERS[site.id](parseHTML(asPage(html)).document, url, ids);
+  if (!ir.meta.title || !hasBody(ir)) return null;
+  const article = renderArticle(ir, options);
+  const warnings = missingFromPage(ir, article.content);
+  return { ...article, source: 'journal', integrity: { complete: !warnings.length, warnings } };
+}
+
+/** What the page itself did not hold: the browser extension fetches these, a page on its own cannot */
+function missingFromPage(ir, markdown) {
+  const formulas = markdown.split(escapeMarkdown(MISSING_FORMULA)).length - 1;
+  const tables = ir.tables.filter((t) => !t.rows.length && !t.src).length;
+  return [
+    formulas && `${formulas} formula(s) could not be read from this page and are marked [formula missing].`,
+    ir.notices.includes(NOTICE.EQUATION_IMAGE) && 'Some formulas are pictures on this page and are kept as image links.',
+    tables && `${tables} table(s) are on separate pages; the text links to them.`,
+    ir.notices.includes(NOTICE.FIGURE_CUT) && 'Some figures are incomplete: an extra figure is missing, or a long caption is cut short.',
+  ].filter(Boolean).map((w) => `${w} Convert the JATS XML, or export with the journal-md extension, to get them.`);
 }
 
 /** Title, bibliographic data and abstract only, marked the same way journal-md marks an abstract export */

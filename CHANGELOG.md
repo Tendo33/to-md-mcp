@@ -4,8 +4,49 @@ All notable changes to `to-md-mcp` are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Offline conversion writes `\nicefrac` and the array format `*{20}l` in a form that KaTeX displays, as the extensions do.
+- `shared/preview-page.js`: a text without sections says that all of it goes along, instead of promising to tick the sections a question needs.
+- Offline arXiv conversion recognises the sections of old plain TeX papers, as the extension does.
+- `shared/popup-app.js`: the line about the right-click menu and the shortcut is hidden on a page with nothing to export. `shared/preview-page.js`: after copying and opening the AI site, the button reads “Copy again” and only copies.
+- `shared/preview-page.js`: `lengthText()` gives the length of a text in characters or words; the sites pass `words` and `countWords` instead of token counts. Plainer words in the shared popup, preview, welcome page and steps.
+- `shared/blob-download.js`: `savedName()` gives the name a download really got. `shared/folder-store.js`: `readSaved()` reads a note back from the picked folder.
+- `shared/note-ask.js`: text before the first heading counts as the abstract when a paper has no abstract heading; supplementary and additional information are back matter.
+- `shared/preview-page.js` lists the steps from `remedy.js` and opens the files together with the AI site; `joinFixes()` keeps `of`, the one note a PDF belongs to.
+- `shared/popup-app.js`: a save result may say `lost` (trying again may bring the rest); the button beside the result then says so.
+- After a question about several tabs, the popup says how many of them are incomplete, and the buttons for exporting, copying and picking parts say that they are about this tab only.
+- `shared/popup-app.js`: a small action can say beside it what it is for (`when`). It is shown only where there is room left over, so it never pushes anything else out.
+- `shared/ai-sites.js`: a file that is the page itself is not opened a second time next to the AI site.
+- Plainer words in the shared popup and page card: the images option says it is for exports only, and the card names the question it is preparing.
+- `shared/time-left.js` says about how long something will still take, only when steps come at a steady pace; the popup and the page card use it.
+- `shared/unasked.js` keeps a question that has not reached an AI yet in `chrome.storage.session`, by every id of the note; `createAskBox().resume()` offers it again in the popup and on the page.
+- `shared/remedy.js`: what can be done when part of a note is missing from the text. A page names a `fix` (read again, pictures, a PDF, a page to visit first) and the popup, the page card and the preview draw the buttons; `openAiSite()` can open files beside the AI site.
+- `shared/cancel.js`: an export, a copy or a question can be stopped half-way. `createJobRunner()` gains `cancel()`, and its work gets `{ signal, commit }`: `commit()` comes right before anything is written.
+- `shared/page-ask.js` asks an AI from the web page, next to the round button; `shared/ai-sites.js` lists the sites and lets the background open one that a page names.
+- `shared/ask-many.js` finds the other notes open in the window and reads them, so the popup can ask about several at once.
+- `shared/ask-box.js` is the question panel of the popup and the preview page.
+- `shared/note-ask.js` picks the sections of a note that a question needs and writes the text to paste into an AI.
+
 ### Changed
+- `remedies()` returns `steps` (`why` and an ordered `list`) instead of `hint`; `stepList()` in `ui-dom.js` draws them in the popup and on the page card.
+- Offline conversion keeps the heading and place of “Code availability”; `shared/note-parts.js` and `shared/note-ask.js` know it as back matter.
+- `shared/popup-app.js`: `app.run()` takes `stop: true`, `counted` and `aim`; `askToRead()` can wait for the page's own answer after a cancel.
+- `shared/`: a question under way names the site that opens next; the popup turns off what leads elsewhere while it has to stay open.
+- `shared/popup-app.js`, `shared/page-ask.js`: asking again with `files` copies the question and opens those files beside the AI site; `app.asking` names the question under way. `askText()` takes `attached`.
+- `shared/preview-page.js`: a part that is left out can be opened and read without ticking it; sub-parts of a left-out chapter fold into its line; the summary names both the picked and the whole size. `Preview & pick` is now `View & pick parts / answers / items`, and `Images` is `Save images`.
+- `shared/popup-app.js`: a page may bring a `notice`, drawn as a block above the export button before anything is clicked.
+- `shared/`: `previewText(lang, kind)` names what there is to pick from (answers, items, parts); notes from other tabs can say what kind of page they are (`what`).
+- `shared/`: the popup is rearranged; `createAskBox({ rows: true })` puts one question on a line and shows progress there.
+- `shared/note-ask.js`: questions about several papers bring the introduction and the results too, and share the length of one message between the papers.
 - `shared/` now holds the whole interface of the three extensions: stylesheets (`ui.css`, `popup.css`, `settings.css`, `preview.css`, `welcome.css`), the popup, settings and preview shells (`popup-app.js`, `settings-app.js`, `preview-page.js`), the page button and card (`page-ui.js`), the toolbar badge (`toolbar.js`) and small DOM helpers (`ui-dom.js`). `ui-v3.css` and `settings-page.js` are gone. Nothing changes for the gateway itself.
+
+### Fixed
+- Journal exports with `allow_abstract` look for a free full text first, and the warning names where a free copy is. `shared/remedy.js` knows `fulltext`: a page with a free copy of the whole article.
+- Journal articles read through the extension: missing formulas and tables are now said in words and mark the document incomplete, so the offline sources are tried as well. Before, the warnings read `[object Object]` and the document counted as complete.
+- `convert_offline`: pages of the journal sites journal-md supports are read with that site's own rules when `url` is given, so headings, citations, references and formulas are kept. What the page itself does not hold is listed in the quality report. A web page that mentions XML namespaces is no longer mistaken for JATS XML.
+- Offline arXiv conversion links to figures drawn on the web page itself (TikZ, commutative diagrams) and lists the text in them, instead of leaving loose words.
+- Offline JATS conversion keeps figures nested inside a figure (eLife supplements).
+- Offline conversion no longer fails on a page that has a `<canvas>` on it.
 
 ## [0.3.2] - 2026-12-28
 

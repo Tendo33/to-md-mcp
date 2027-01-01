@@ -8,6 +8,7 @@ import {
   convertArticleAbstract,
   convertArxivHtml,
   convertJats,
+  convertJournalHtml,
   convertWebHtml,
   convertZhihuHtml,
   exportArxivPaper,
@@ -103,7 +104,7 @@ export function convertOfflineContent({ format = '', content = '', ...input } = 
     appendBibtex: Boolean(input.appendBibtex),
   };
 
-  if (format === 'jats_xml' || (!format && /<article\b[^>]*xmlns:xlink|<article-meta>/i.test(raw))) {
+  if (format === 'jats_xml' || (!format && !/<html[\s>]/i.test(raw) && /<article\b[^>]*xmlns:xlink|<article-meta>/i.test(raw))) {
     const converted = convertJats({ xml: raw, pmcid, url, options });
     return { ...converted, mode: 'offline', ...(converted.hasBody ? {} : partial('no_body')) };
   }
@@ -114,6 +115,8 @@ export function convertOfflineContent({ format = '', content = '', ...input } = 
     const arxivId = input.arxivId || ARXIV_ID_IN_URL.exec(url)?.[1] || '';
     return { ...convertArxivHtml({ html: raw, arxivId, url, title, authors, year, options }), mode: 'offline' };
   }
+  const article = convertJournalHtml({ html: raw, url, options });
+  if (article) return { ...article, mode: 'offline' };
   return { ...convertWebHtml({ html: raw, url, title, authors, year, journal, doi, options }), mode: 'offline' };
 }
 

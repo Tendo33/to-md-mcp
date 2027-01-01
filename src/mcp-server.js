@@ -347,7 +347,7 @@ export const MCP_TOOLS = [
   {
     name: 'convert_offline',
     description:
-      'Convert raw HTML (arXiv/ar5iv/Zhihu/web) or JATS XML directly to clean Markdown offline with zero browser or network dependencies. Optionally writes to output_dir.',
+      'Convert raw HTML (arXiv/ar5iv/Zhihu/journal article/web) or JATS XML directly to clean Markdown offline with zero browser or network dependencies. Optionally writes to output_dir.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -360,7 +360,7 @@ export const MCP_TOOLS = [
           enum: ['html', 'arxiv_html', 'jats_xml', 'zhihu_html'],
           description: 'Input format (default: html)',
         },
-        url: { type: 'string' },
+        url: { type: 'string', description: 'Address the HTML came from; journal article pages are read with that site\'s own rules when it is given' },
         title: { type: 'string' },
         authors: { type: 'string', description: 'Comma-separated authors' },
         year: { type: 'string' },
@@ -1015,7 +1015,7 @@ export function createMcpServer({
         includeMetadata: args.include_metadata !== false,
         appendBibtex: Boolean(args.append_bibtex),
       });
-      const source = { arxiv_html: 'arxiv', jats_xml: 'journal', zhihu_html: 'zhihu' }[args.format] || 'web';
+      const source = { arxiv_html: 'arxiv', jats_xml: 'journal', zhihu_html: 'zhihu' }[args.format] || converted.source || 'web';
       const quality = buildQualityReport(converted, { source, mode: 'offline' });
       const contentDigest = crypto.createHash('sha256').update(String(args.content ?? '')).digest('hex').slice(0, 12);
       const cachedEntry = cache.put({

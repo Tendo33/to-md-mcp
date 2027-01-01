@@ -41,6 +41,23 @@ test('buildQualityReport faithfully surfaces incomplete, abstractOnly, truncated
   assert.ok(zhihuTrunc.warnings.includes('Capped at 20 answers'));
 });
 
+test('journal notices are said in words: what is missing makes the text incomplete, where it came from does not', () => {
+  const report = (...notices) => buildQualityReport({ route: 'dom-elife', notices }, { source: 'journal', mode: 'extension' });
+  const lost = report({ code: 'jats_fallback', reason: 'network' }, { code: 'formula_missing', count: 12 }, { code: 'table_image', count: 2 });
+  assert.equal(lost.complete, false);
+  assert.ok(lost.warnings.some((w) => w.startsWith('12 formula(s)')));
+  assert.ok(lost.warnings.some((w) => w.startsWith('2 table(s) only exist as images')));
+  assert.doesNotMatch(lost.warnings.join(), /object Object/);
+  const whole = report({ code: 'pubmed_fulltext' });
+  assert.equal(whole.complete, true);
+  assert.deepEqual(whole.warnings, []);
+  const free = report({ code: 'abstract_only', looked: 'yes', openVersions: [{ url: 'https://repo.test/1', pdfUrl: 'https://repo.test/1.pdf' }] });
+  assert.ok(free.warnings.some((w) => w.includes('https://repo.test/1.pdf')), 'an AI is told where the free copy is');
+  const other = report({ code: 'open_version', kind: 'preprint', url: 'https://x.test/p' });
+  assert.equal(other.complete, true);
+  assert.match(other.warnings[0], /preprint.*https:\/\/x\.test\/p/);
+});
+
 test('progressive reading tools (inspect_document, read_section, get_table, list_references) & MCP resources work over snapshot cache', async () => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'to-md-prog-'));
   try {

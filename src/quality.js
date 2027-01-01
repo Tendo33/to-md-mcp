@@ -11,6 +11,25 @@ function pushWarning(list, seen, msg) {
   list.push(s);
 }
 
+/** The journal extension reports notices as codes. lost: something the reader needs is not in the text */
+const NOTICES = {
+  formula_missing: { lost: true, text: (n) => `${n.count || 'Some'} formula(s) could not be read; they are marked [formula missing].` },
+  table_missing: { lost: true, text: (n) => `${n.count || 'Some'} table(s) could not be fetched; the text links to them.` },
+  figure_cut: { lost: true, text: () => 'Some figures are incomplete: an extra figure is missing or a long caption is cut short.' },
+  equation_image: { lost: true, text: () => 'Some equations only exist as images and are not readable in the text.' },
+  table_image: { lost: true, text: (n) => `${n.count || 'Some'} table(s) only exist as images and are not readable in the text.` },
+  abstract_only: { text: (n) => { const free = n.openVersions?.[0]; return free ? `Only the abstract is available here. A free full text is at ${free.pdfUrl || free.url}` : n.looked === 'network' ? 'Only the abstract is available. The search for a free full text could not connect; try again.' : 'Only the abstract is available.'; } },
+  open_version: { text: (n) => `The full text is ${n.kind === 'preprint' ? 'a preprint' : n.version === 'acceptedVersion' ? 'the author manuscript' : 'a free copy'} and may differ from the published article${n.url ? `: ${n.url}` : '.'}` },
+  // where the text came from is in `route`; nothing is wrong
+  jats_fallback: {}, pubmed_fulltext: {}, elsevier_fulltext: {}, elsevier_fallback: {},
+};
+
+function readNotice(notice) {
+  const n = typeof notice === 'string' ? { code: notice } : notice || {};
+  const known = Object.hasOwn(NOTICES, n.code || '') ? NOTICES[n.code] : null;
+  return { lost: Boolean(known?.lost), text: known ? known.text?.(n) : typeof notice === 'string' ? notice : n.message || n.code };
+}
+
 /**
  * Build a standardized QualityReport from an extension or offline export result.
  * @param {Record<string, any>} [result]
@@ -33,8 +52,10 @@ export function buildQualityReport(result = {}, ctx = {}) {
     || partialObj?.reason === 'abstract_only',
   );
 
+  const notices = (Array.isArray(res.notices) ? res.notices : []).map(readNotice);
   const incomplete = Boolean(
     res.incomplete
+    || notices.some((n) => n.lost)
     || integrity?.incomplete
     || integrity?.isIncomplete
     || integrity?.complete === false,
@@ -79,9 +100,7 @@ export function buildQualityReport(result = {}, ctx = {}) {
   if (incomplete) {
     pushWarning(warnings, seen, 'Document conversion may be incomplete (missing sections or truncated source).');
   }
-  if (Array.isArray(res.notices)) {
-    for (const n of res.notices) pushWarning(warnings, seen, n);
-  }
+  for (const n of notices) pushWarning(warnings, seen, n.text);
   if (Array.isArray(integrity?.warnings)) {
     for (const w of integrity.warnings) pushWarning(warnings, seen, w);
   }

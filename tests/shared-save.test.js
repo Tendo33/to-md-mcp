@@ -1,7 +1,8 @@
+import { STOP_READING, askToRead, canceledError, orStopped, reading, stopReading } from '../shared/cancel.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
-import { folderStatus, forgetFolder, saveToFolder, setFolder } from '../shared/folder-store.js';
+import { folderStatus, forgetFolder, readSaved, saveToFolder, setFolder } from '../shared/folder-store.js';
 import { buildObsidianNewUri, normalizeObsidianFolder, obsidianNoteName } from '../shared/obsidian-uri.js';
 import { JOBS_KEY, createJobRunner, readJob, watchJob } from '../shared/export-jobs.js';
 import { saveTarget, wantsImages } from '../shared/save-panel.js';
@@ -25,6 +26,7 @@ class FakeDir {
     const dir = this;
     return this.#open(name, create, () => {
       const file = { data: null };
+      file.getFile = async () => file.data;
       file.createWritable = async () => ({
         async write(data) { if (dir.failOn === name) throw named('QuotaExceededError'); file.data = data; },
         async close() {},
@@ -143,6 +145,60 @@ test('a failure keeps its code; a job whose background died reads as interrupted
   assert.equal((await readJob('https://x/3', storage.local)).error.code, 'interrupted');
 });
 
+test('a cancelled export ends at once, never writes, and leaves the page free for the next one', async () => {
+  const storage = fakeStorage();
+  const jobs = createJobRunner({ area: storage.local });
+  const written = [];
+  let go;
+  const slow = new Promise((resolve) => { go = resolve; });
+  const work = (name) => async (progress, { signal, commit }) => {
+    await slow;
+    await progress({ progress: { from: name } });
+    assert.equal(signal.aborted, name === 'first');
+    commit();
+    written.push(name);
+    return { name };
+  };
+  const first = jobs.run('https://x/5', { title: 'T' }, work('first'), 7);
+  assert.equal(jobs.cancel({ tab: 8 }), false);
+  assert.equal(jobs.cancel({ url: 'https://x/other' }), false);
+  assert.equal(jobs.cancel({ tab: 7 }), true);
+  const ended = await first;
+  assert.deepEqual([ended.state, ended.error.code], ['failed', 'canceled']);
+  const second = jobs.run('https://x/5#later', {}, work('second'), 7);
+  go();
+  assert.equal((await second).state, 'done');
+  assert.deepEqual(written, ['second']);
+  assert.deepEqual((await readJob('https://x/5', storage.local)).progress, { from: 'second' });
+});
+
+test('once it is being written it cannot be cancelled, and says so', async () => {
+  const storage = fakeStorage();
+  const jobs = createJobRunner({ area: storage.local });
+  let during;
+  const job = await jobs.run('https://x/6', {}, async (progress, { commit }) => {
+    commit();
+    await progress({});
+    during = [jobs.cancel({ url: 'https://x/6' }), (await readJob('https://x/6', storage.local)).final];
+    return {};
+  });
+  assert.deepEqual([during, job.state], [[false, true], 'done']);
+});
+
+test('whoever reads a page can stop the reading, by name and without touching another', async () => {
+  const stopped = [];
+  const page = (message) => (message.type === STOP_READING ? stopReading(message.read)
+    : reading(message.read, (signal) => orStopped(new Promise(() => {}), signal).catch((error) => { stopped.push(message.who); throw error; })));
+  const [a, b] = [new AbortController(), new AbortController()];
+  const reads = ['a', 'b'].map((who, i) => askToRead(async (message) => page(message), { who }, [a, b][i].signal).catch((error) => error.code));
+  a.abort(canceledError());
+  assert.equal(await reads[0], 'canceled');
+  await new Promise((resolve) => { setTimeout(resolve, 5); });
+  assert.deepEqual(stopped, ['a']);
+  b.abort(canceledError());
+  assert.equal(await reads[1], 'canceled');
+});
+
 test('unzip reads deflated and stored entries', async () => {
   const entries = [['p/full.md', Buffer.from('# 标题'), 8], ['p/images/a.png', Buffer.from([1, 2, 3]), 0], ['p/skip.json', Buffer.from('{}'), 0]];
   const locals = []; const central = []; let offset = 0;
@@ -173,4 +229,15 @@ test('obsidian:// link: folder and name are cleaned, no vault means no link', ()
   assert.equal(Array.from(obsidianNoteName(`${'论'.repeat(200)}.md`)).length, 60);
   assert.equal(obsidianNoteName('Q: what #is [x]? a/b.md'), 'Q what is x a b');
   assert.equal(obsidianNoteName('', '2401.00001'), '2401.00001');
+});
+
+test('a saved note can be read back; a moved one, or another folder, gives nothing', async () => {
+  const dir = new FakeDir('Notes');
+  await setFolder(dir);
+  const { folder, paths } = await saveToFolder([{ filename: 'A.md', content: 'text' }], { subdir: 'Set' });
+  assert.equal(await readSaved(`${folder}/${paths[0]}`), 'text');
+  assert.equal(await readSaved('Notes/B.md'), null);
+  assert.equal(await readSaved('Other/Set/A.md'), null);
+  await forgetFolder();
+  assert.equal(await readSaved(`${folder}/${paths[0]}`), null);
 });
