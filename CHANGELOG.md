@@ -5,6 +5,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `shared/wide-tables`, preview page: a table wider than the text uses the empty margin beside it, then slightly smaller type. One that still does not fit fades at the side where more columns wait, keeps its first column in view, and slides with the arrow keys. Before, the columns on the right were cut off without a sign.
 - `shared/note-render`: “Group / name” in neighbouring header cells is shown as a header of several rows; the note itself is unchanged.
 - Offline arXiv conversion puts a title across the whole table above it and leaves out blank rows, as the extension does.
 - `shared/preview-page`: tables with merged cells have whole lines: a line runs the full width or is left out, groups in the header are underlined, and one darker line ends the header.
