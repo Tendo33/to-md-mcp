@@ -5,6 +5,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 ## [Unreleased]
 
 ### Added
+- Offline conversion writes `\nicefrac` and the array format `*{20}l` in a form that KaTeX displays, as the extensions do.
 - `shared/preview-page.js`: a text without sections says that all of it goes along, instead of promising to tick the sections a question needs.
 - Offline arXiv conversion recognises the sections of old plain TeX papers, as the extension does.
 - `shared/popup-app.js`: the line about the right-click menu and the shortcut is hidden on a page with nothing to export. `shared/preview-page.js`: after copying and opening the AI site, the button reads “Copy again” and only copies.
