@@ -34,11 +34,15 @@ test('text that can be asked about as it is: the site alone comes first, the PDF
   assert.deepEqual(labels(fix), ['打开 Claude', '打开 Claude 和 PDF']);
   assert.deepEqual(labels(fix, { site: '', lang: 'en' }), ['Open the PDF']);
   const steps = (x, lang = 'zh') => remedies(x, { lang, text: A, site: 'Claude', open() {} }).steps;
-  assert.deepEqual(steps(fix), { why: '要问公式、图表，就带上 PDF。打开后：', list: ['粘贴', '下载 PDF', '拖进对话'] });
+  assert.deepEqual(steps(fix), { why: '要问公式、图表，选带 PDF 的那个。打开后：', list: ['粘贴', '下载 PDF', '拖进对话'] });
   assert.deepEqual(steps({ what: 'pictures', urls: [A] }).list, ['粘贴', '逐张复制图片', '粘进对话']); // the text first, then the files
   for (const what of ['pictures', 'pdf', 'fulltext']) for (const enough of [true, false]) assert.match(JSON.stringify(steps({ what, urls: [A], enough }, 'en')), /"why":"[^"]+:","list":\["Paste"/);
   assert.match(remedies({ what: 'pdf', urls: [A] }, { lang: 'zh', text: '', site: 'Claude', open() {} }).steps.why, /^点按钮会复制问题/); // nothing to paste before that
   for (const none of [undefined, null, { again: true }, { what: 'pdf', urls: [] }]) assert.equal(steps(none), null); // nothing to take along
+  const alone = (o) => remedies(fix, { lang: 'zh', text: A, open() {}, ...o });
+  assert.deepEqual(alone().steps, { why: '要问公式、图表，就带上 PDF。问 AI 时：', list: ['粘贴', '下载 PDF', '拖进对话'] }); // no site opens: the reader goes there
+  assert.equal(alone({ uncopied: true }).steps.list[0], '复制正文，粘贴');
+  assert.equal(alone({ uncopied: true, site: 'Claude' }).actions.at(-1).label, '复制并打开 Claude 和 PDF');
   assert.equal(joinFixes([fix, fix]).enough, true);
   assert.equal(joinFixes([fix, { what: 'pdf', urls: [PDF] }]).enough, undefined);
 });
@@ -50,6 +54,16 @@ test('several notes: one PDF each; pictures and PDFs are not mixed', () => {
   assert.deepEqual(free, { again: false, what: 'fulltext', urls: [PDF, 'https://repo.test/1'] });
   assert.deepEqual(labels(free), ['打开 Claude 和 2 篇免费全文', '只打开 Claude']);
   assert.deepEqual(labels({ what: 'fulltext', urls: [PDF] }, { lang: 'en', site: '' }), ['Open the free full text']);
+});
+
+test('among several notes the steps name the one whose PDF is meant, or how many there are', () => {
+  const list = (fixes, lang = 'zh') => remedies(joinFixes(fixes), { lang, text: A, site: 'Claude', open() {} }).steps;
+  const one = { what: 'pdf', urls: [PDF], of: 'KAN' };
+  assert.equal(list([one, { again: true, of: 'Other' }]).of, 'KAN');
+  const two = list([one, { what: 'pdf', urls: [B], of: 'Other' }]);
+  assert.equal(two.list[1], '下载 2 份 PDF');
+  assert.equal(two.of, undefined);
+  assert.equal(list([one, { what: 'fulltext', urls: [B], of: 'Other' }]).list[1], '把 2 篇都存成 PDF');
 });
 
 test('the files open behind the AI site and before it, in order; a page can only name web pages', async () => {
