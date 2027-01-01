@@ -5,6 +5,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 ## [Unreleased]
 
 ### Added
+- Offline eLife conversion lists the source data files under the figures.
 - `shared/note-ask.js`: a question brings what it needs more often: papers of up to about 60,000 characters go along whole, a question of your own also brings data availability, funding and similar notes, the core idea of a paper whose headings are its findings brings those findings, and more Chinese words find their section in an English paper.
 - Offline conversion writes `\nicefrac` and the array format `*{20}l` in a form that KaTeX displays, as the extensions do.
 - `shared/preview-page.js`: a text without sections says that all of it goes along, instead of promising to tick the sections a question needs.
