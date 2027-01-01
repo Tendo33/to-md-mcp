@@ -37,3 +37,8 @@ test('words that are also part of a method count only beside another statement',
   assert.equal(backMatter(outline('Transparency Statement', 'Generative AI statement', "Authors' contributions", 'Disclosures', 'Disclaimer', 'Multimedia Appendix 1', 'Checklist 1')).size, 7);
   assert.equal(backMatter(outline('Transparency in AI', 'Generative AI', 'Checklist design')).size, 0);
 });
+
+test('who the authors are, as PDFs of BMJ and BMC name it', () => {
+  assert.equal(backMatter(outline('Author affiliations', 'Author details', 'ORCID iDs', 'Collaborators', 'Map disclaimer', 'Correction notice', 'Ethical statement', 'Consent to publish', 'Ethical approval and consent to participate')).size, 9);
+  assert.equal(backMatter(outline('Affiliation networks', 'Collaborators in care', 'Author details in citation data')).size, 0);
+});
