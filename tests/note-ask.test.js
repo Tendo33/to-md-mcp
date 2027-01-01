@@ -27,6 +27,14 @@ test('ready-made questions bring the sections they need and never the references
   for (const preset of ASKS.paper) assert.ok(!names(partsFor(PAPER, { preset }).kept).includes('References'));
 });
 
+test('a PDF: an abstract without a heading counts as the abstract, supplementary files as back matter', () => {
+  const pdf = splitNote(['# T', long('We show that it works'), '## 1 Introduction', long('x'), '## 2 Results', long('y'), '## 3 Discussion', long('z'), '## Supplementary material', long('Table S1'), '## References', long('r')].join('\n\n'));
+  const { roles } = rolesOf(pdf.parts);
+  const of = (title) => [...roles.get(pdf.parts.find((part) => part.title === title).id)];
+  assert.deepEqual(of(''), ['lead', 'abstract']);
+  assert.deepEqual(of('Supplementary material'), ['admin']);
+});
+
 test('own words find their section, also when a Chinese question meets an English paper', () => {
   const { kept, sure } = partsFor(PAPER, { question: '奖励模型是怎么训练的？' });
   assert.ok(sure);

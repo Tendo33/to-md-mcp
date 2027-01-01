@@ -5,6 +5,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `shared/note-ask.js`: text before the first heading counts as the abstract when a paper has no abstract heading; supplementary and additional information are back matter.
 - `shared/preview-page.js` lists the steps from `remedy.js` and opens the files together with the AI site; `joinFixes()` keeps `of`, the one note a PDF belongs to.
 - `shared/popup-app.js`: a save result may say `lost` (trying again may bring the rest); the button beside the result then says so.
 - After a question about several tabs, the popup says how many of them are incomplete, and the buttons for exporting, copying and picking parts say that they are about this tab only.
