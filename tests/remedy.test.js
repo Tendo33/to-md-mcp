@@ -34,13 +34,14 @@ test('text that can be asked about as it is: the site alone comes first, the PDF
   assert.deepEqual(labels(fix), ['打开 Claude', '打开 Claude 和 PDF']);
   assert.deepEqual(labels(fix, { site: '', lang: 'en' }), ['Open the PDF']);
   const steps = (x, lang = 'zh') => remedies(x, { lang, text: A, site: 'Claude', open() {} }).steps;
-  assert.deepEqual(steps(fix), { why: '要问公式、图表，选带 PDF 的那个。打开后：', list: ['粘贴', '下载 PDF', '拖进聊天框'] });
-  assert.deepEqual(steps({ what: 'pictures', urls: [A] }).list, ['粘贴', '逐张复制图片', '逐张粘贴']); // the text first, then the files
+  assert.deepEqual(steps(fix), { why: '要问公式、图表，选带 PDF 的那个。打开后：', list: ['粘贴文字', '下载 PDF', '拖进聊天框'] });
+  assert.deepEqual(steps({ what: 'pictures', urls: [A] }).list, ['粘贴文字', '逐张复制图片', '逐张粘贴']); // the text first, then the files
   for (const what of ['pictures', 'pdf', 'fulltext']) for (const enough of [true, false]) assert.match(JSON.stringify(steps({ what, urls: [A], enough }, 'en')), /"why":"[^"]+:","list":\["Paste"/);
   assert.match(remedies({ what: 'pdf', urls: [A] }, { lang: 'zh', text: '', site: 'Claude', open() {} }).steps.why, /^点按钮会复制问题/); // nothing to paste before that
+  assert.equal(remedies({ what: 'pdf', urls: [A] }, { lang: 'zh', text: '', site: 'Claude', open() {} }).steps.list[0], '粘贴问题');
   for (const none of [undefined, null, { again: true }, { what: 'pdf', urls: [] }]) assert.equal(steps(none), null); // nothing to take along
   const alone = (o) => remedies(fix, { lang: 'zh', text: A, open() {}, ...o });
-  assert.deepEqual(alone().steps, { why: '要问公式、图表，就带上 PDF。问 AI 时：', list: ['粘贴', '下载 PDF', '拖进聊天框'] }); // no site opens: the reader goes there
+  assert.deepEqual(alone().steps, { why: '要问公式、图表，就带上 PDF。问 AI 时：', list: ['粘贴文字', '下载 PDF', '拖进聊天框'] }); // no site opens: the reader goes there
   assert.equal(alone({ uncopied: true }).steps.list[0], '复制正文，粘贴');
   assert.equal(alone({ uncopied: true, site: 'Claude' }).actions.at(-1).label, '复制并打开 Claude 和 PDF');
   assert.equal(joinFixes([fix, fix]).enough, true);
