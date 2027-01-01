@@ -5,6 +5,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 ## [Unreleased]
 
 ### Added
+- Offline arXiv conversion names the group in every column of a table with grouped headers, as the extension does.
 - Offline journal conversion from a web page gives every reference that can be opened there an address, as the extension does.
 - Offline arXiv conversion keeps bold, italics, code, superscripts, subscripts and outside links in tables with merged cells, as the extension does.
 - Offline arXiv conversion leaves out the logos in front of names in tables, as the extension does.
