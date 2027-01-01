@@ -2,7 +2,7 @@ import { STOP_READING, askToRead, canceledError, orStopped, reading, stopReading
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
-import { folderStatus, forgetFolder, saveToFolder, setFolder } from '../shared/folder-store.js';
+import { folderStatus, forgetFolder, readSaved, saveToFolder, setFolder } from '../shared/folder-store.js';
 import { buildObsidianNewUri, normalizeObsidianFolder, obsidianNoteName } from '../shared/obsidian-uri.js';
 import { JOBS_KEY, createJobRunner, readJob, watchJob } from '../shared/export-jobs.js';
 import { saveTarget, wantsImages } from '../shared/save-panel.js';
@@ -26,6 +26,7 @@ class FakeDir {
     const dir = this;
     return this.#open(name, create, () => {
       const file = { data: null };
+      file.getFile = async () => file.data;
       file.createWritable = async () => ({
         async write(data) { if (dir.failOn === name) throw named('QuotaExceededError'); file.data = data; },
         async close() {},
@@ -228,4 +229,15 @@ test('obsidian:// link: folder and name are cleaned, no vault means no link', ()
   assert.equal(Array.from(obsidianNoteName(`${'论'.repeat(200)}.md`)).length, 60);
   assert.equal(obsidianNoteName('Q: what #is [x]? a/b.md'), 'Q what is x a b');
   assert.equal(obsidianNoteName('', '2401.00001'), '2401.00001');
+});
+
+test('a saved note can be read back; a moved one, or another folder, gives nothing', async () => {
+  const dir = new FakeDir('Notes');
+  await setFolder(dir);
+  const { folder, paths } = await saveToFolder([{ filename: 'A.md', content: 'text' }], { subdir: 'Set' });
+  assert.equal(await readSaved(`${folder}/${paths[0]}`), 'text');
+  assert.equal(await readSaved('Notes/B.md'), null);
+  assert.equal(await readSaved('Other/Set/A.md'), null);
+  await forgetFolder();
+  assert.equal(await readSaved(`${folder}/${paths[0]}`), null);
 });

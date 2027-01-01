@@ -169,3 +169,13 @@ test('an open save dialog is announced once; a file saved right away is not', as
 test('no Retry while the save dialog is open: it would save a second copy', () => {
   assert.deepEqual(['download_pending', 'folder_none', 'download_canceled', 'save_failed'].map(canRetry), [false, false, true, true]);
 });
+
+test('a saved file is called by the name it really got', async () => {
+  const { savedName } = await import(pathToFileURL(path.join(dir, 'blob-download.js')).href);
+  const on = (filename) => ({ search: async () => (filename ? [{ filename }] : []) });
+  assert.equal(await savedName(1, 'A.md', on('/Users/me/Downloads/A (1).md')), 'A (1).md');
+  assert.equal(await savedName(1, 'A.md', on('C:\\Users\\me\\Downloads\\A (1).md')), 'A (1).md');
+  assert.equal(await savedName(1, 'A.md', on('/tmp/0b1c-guid')), 'A.md');
+  assert.equal(await savedName(1, 'A.md', on('')), 'A.md');
+  assert.equal(await savedName(null, 'A.md', on('/x/B.md')), 'A.md');
+});
