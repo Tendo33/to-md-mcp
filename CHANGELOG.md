@@ -5,6 +5,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `shared/preview-page`: tables with merged cells have whole lines: a line runs the full width or is left out, groups in the header are underlined, and one darker line ends the header.
 - Offline arXiv conversion keeps underlined and struck-out text, as the extension does.
 - Offline arXiv conversion names the group in every column of a table with grouped headers, as the extension does.
 - Offline journal conversion from a web page gives every reference that can be opened there an address, as the extension does.
