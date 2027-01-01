@@ -5,6 +5,8 @@ All notable changes to `to-md-mcp` are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `shared/note-render`: “Group / name” in neighbouring header cells is shown as a header of several rows; the note itself is unchanged.
+- Offline arXiv conversion puts a title across the whole table above it and leaves out blank rows, as the extension does.
 - `shared/preview-page`: tables with merged cells have whole lines: a line runs the full width or is left out, groups in the header are underlined, and one darker line ends the header.
 - Offline arXiv conversion keeps underlined and struck-out text, as the extension does.
 - Offline arXiv conversion names the group in every column of a table with grouped headers, as the extension does.
