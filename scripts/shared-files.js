@@ -16,14 +16,18 @@ const SHARED = [
   'folder-store.js', 'obsidian-uri.js', 'export-jobs.js', 'cancel.js', 'remedy.js', 'save-panel.js', 'recent-exports.js',
   'diagnostics.js', 'welcome.js',
   'blob-download.js', 'offscreen-download.js', 'clipboard.js', 'sender-guards.js',
-  'unzip.js', 'parsed-pdf.js', 'fetch-timeout.js',
+  'unzip.js', 'parsed-pdf.js', 'fetch-timeout.js', 'mathml-to-latex.js',
   'note-parts.js', 'note-ask.js', 'ai-sites.js', 'ask-box.js', 'unasked.js', 'page-ask.js', 'ask-many.js', 'popup-fit.js', 'note-render.js', 'note-addresses.js', 'wide-tables.js', 'column-widths.js', 'table-notes.js', 'cites.js', 'named-refs.js', 'find-ref.js', 'inline-math.js', 'cell-points.js', 'pdf-formula.js', 'formula-lines.js', 'preview-page.js',
   'ui-dom.js', 'time-left.js', 'page-ui.js', 'toolbar.js', 'popup-app.js', 'settings-app.js',
   'ui.css', 'popup.css', 'settings.css', 'preview.css', 'welcome.css',
 ];
 const NOT_USED_BY = {
-  'zhihu-md': new Set(['unzip.js', 'parsed-pdf.js']), // Zhihu has no PDFs
+  'zhihu-md': new Set(['unzip.js', 'parsed-pdf.js', 'mathml-to-latex.js']), // Zhihu has no PDFs, and its formulas carry their TeX
   'journal-md': new Set(['fetch-timeout.js']), // its services already carry their own time limits
+};
+// Part of the conversion itself, which may not import from utils
+const PLACED = {
+  'mathml-to-latex.js': { 'arxiv-md': 'src/core/markdown', 'journal-md': 'src/core/math' },
 };
 
 export const SHARED_FILES = SHARED.map((name) => ({
@@ -31,6 +35,6 @@ export const SHARED_FILES = SHARED.map((name) => ({
   source: path.join(ROOT, 'shared', name),
   copies: EXTENSIONS.filter((e) => !NOT_USED_BY[e.repo]?.has(name)).map((e) => ({
     repo: path.join(WORKSPACE, e.repo),
-    file: path.join(WORKSPACE, e.repo, name.endsWith('.css') ? e.css : e.js, name),
+    file: path.join(WORKSPACE, e.repo, PLACED[name]?.[e.repo] ?? (name.endsWith('.css') ? e.css : e.js), name),
   })),
 }));

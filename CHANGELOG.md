@@ -64,6 +64,8 @@ All notable changes to `to-md-mcp` are documented in this file.
 - `shared/` now holds the whole interface of the three extensions: stylesheets (`ui.css`, `popup.css`, `settings.css`, `preview.css`, `welcome.css`), the popup, settings and preview shells (`popup-app.js`, `settings-app.js`, `preview-page.js`), the page button and card (`page-ui.js`), the toolbar badge (`toolbar.js`) and small DOM helpers (`ui-dom.js`). `ui-v3.css` and `settings-page.js` are gone. Nothing changes for the gateway itself.
 
 ### Fixed
+- arXiv conversion: formulas with package or author-defined commands are drawn.
+- `shared/mathml-to-latex`: moved here from journal-md, now also used by arxiv-md (`latexAsShown`).
 - arXiv conversion: words after a formula in a list or a footnote stay in it, instead of becoming a code block.
 - `shared/note-render`: indented text is never read as code (code in these notes is always fenced). `shared/note-parts`: a footnote with a formula comes along whole.
 - Formulas no longer carry drawing code. A symbol or a small picture that the authors had put together from boxes and rules came out as hundreds of characters each; now the symbol itself stays, a Young tableau is a small table, and a picture inside a formula is its label in a frame or a link to the drawing. Settings of LaTeX packages no longer land in the sentences. Five of 209 papers were affected, one shrinks from 508,000 to 78,000 characters.
