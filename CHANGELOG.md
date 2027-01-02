@@ -64,6 +64,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 - `shared/` now holds the whole interface of the three extensions: stylesheets (`ui.css`, `popup.css`, `settings.css`, `preview.css`, `welcome.css`), the popup, settings and preview shells (`popup-app.js`, `settings-app.js`, `preview-page.js`), the page button and card (`page-ui.js`), the toolbar badge (`toolbar.js`) and small DOM helpers (`ui-dom.js`). `ui-v3.css` and `settings-page.js` are gone. Nothing changes for the gateway itself.
 
 ### Fixed
+- Formulas read from a PDF: the number of an equation, “(17)”, stands at its end, no longer between its lines where it read like a factor. On the preview page it stands at the right edge.
 - Preview page: a formula longer than its line goes on below instead of being cut off at the right edge, both on a line of its own and inside a sentence; its number stays at the right. What still does not fit slides, and shows that it does.
 - `shared/preview-page`: formulas read from the text layer of a PDF (“[Formula, PDF p. 7] Q = (a + b)/c”) are drawn as formulas.
 - `shared/preview-page`: an outline too long for one screen starts with the chapters; an arrow shows the subsections of one. A question opens the chapters it picked only part of. Long headings take two lines instead of being cut off. What is picked does not change.
