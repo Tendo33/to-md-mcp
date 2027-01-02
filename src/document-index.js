@@ -5,6 +5,7 @@
  */
 
 import crypto from 'node:crypto';
+import { cutAt, readBudget } from './budget.js';
 import { normalizeDoiToken } from './router.js';
 import { estimateMarkdownStats } from './storage/file-writer.js';
 
@@ -396,7 +397,7 @@ export function indexMarkdownDocument(markdown, { structuredReferences = null } 
 
 /**
  * Extract a section's Markdown text from a document, optionally including subsections
- * and respecting a resumable cursor + soft token budget.
+ * and respecting a resumable cursor + soft token budget. Without a section or a heading it is the whole document.
  */
 export function extractSectionMarkdown(markdown, index, {
   sectionId = null,
@@ -425,11 +426,12 @@ export function extractSectionMarkdown(markdown, index, {
       targetIdx = sections.findIndex((s) => s.title.toLowerCase().includes(q));
     }
   }
-  if (targetIdx === -1) return null;
+  const whole = !sectionId && !heading;
+  if (targetIdx === -1 && !whole) return null;
 
-  const startSec = sections[targetIdx];
+  const startSec = whole ? { id: 'document', index: 0, level: 0, title: index.frontMatter?.title || sections.find((s) => s.level)?.title || '', startLine: 0, endLine: index.stats.totalLines - 1 } : sections[targetIdx];
   let endLine = startSec.endLine;
-  let lastIncludedIdx = targetIdx;
+  let lastIncludedIdx = whole ? sections.length - 1 : targetIdx;
 
   if (includeSubsections && startSec.level > 0) {
     for (let i = targetIdx + 1; i < sections.length; i += 1) {
@@ -451,28 +453,14 @@ export function extractSectionMarkdown(markdown, index, {
   let nextCursor = null;
   let hasMore = false;
 
-  if (Number.isFinite(Number(maxTokens)) && Number(maxTokens) > 0) {
-    const maxChars = Math.max(120, Math.floor(Number(maxTokens) * 3.5));
-    if (content.length > maxChars) {
-      // Prefer splitting cleanly on a paragraph or newline boundary within the last 30% of budget
-      let splitAt = maxChars;
-      const minBound = Math.floor(maxChars * 0.7);
-      const paraBreak = content.lastIndexOf('\n\n', maxChars);
-      if (paraBreak >= minBound) {
-        splitAt = paraBreak;
-      } else {
-        const lineBreak = content.lastIndexOf('\n', maxChars);
-        if (lineBreak >= minBound) splitAt = lineBreak;
-      }
-      content = content.slice(0, splitAt).trimEnd();
-      nextCursor = startOffset + splitAt;
-      while (nextCursor < fullContent.length && (fullContent[nextCursor] === '\n' || fullContent[nextCursor] === '\r')) {
-        nextCursor += 1;
-      }
-      hasMore = nextCursor < fullContent.length;
-      if (!hasMore) nextCursor = null;
-      truncatedToBudget = hasMore;
-    }
+  const splitAt = cutAt(content, readBudget(maxTokens, Infinity));
+  if (splitAt < content.length) {
+    nextCursor = startOffset + splitAt;
+    while (/\s/.test(fullContent[nextCursor] || '')) nextCursor += 1;
+    content = content.slice(0, splitAt).trimEnd();
+    hasMore = nextCursor < fullContent.length;
+    if (!hasMore) nextCursor = null;
+    truncatedToBudget = hasMore;
   }
 
   const nextSection = sections[lastIncludedIdx + 1] || null;
@@ -498,18 +486,36 @@ export function extractSectionMarkdown(markdown, index, {
   };
 }
 
+/** One form for "experiment", "experiments", "experimented": a question rarely uses the word as the paper has it */
+function stem(word) {
+  if (word.length < 4 || !/^[a-z]+$/.test(word)) return word;
+  let w = word;
+  if (/(?:ss|sh|ch|x|z)es$/.test(w)) w = w.slice(0, -2);
+  else if (/ies$/.test(w)) w = `${w.slice(0, -3)}y`;
+  else if (/[^sui]s$/.test(w)) w = w.slice(0, -1);
+  const root = w.replace(/(?:ed|ing)$/, '');
+  if (root !== w && root.length >= 3 && /[aeiouy]/.test(root)) w = root.replace(/([^aeioulsz])\1$/, '$1');
+  return w.length > 3 ? w.replace(/e$/, '').replace(/([^aeiou])y$/, '$1i') : w;
+}
+
 /**
  * Tokenize mixed English/CJK text for BM25 search:
- * - Lowercased Latin/alphanumeric words (>= 2 chars, plus single-digit numbers)
+ * - Lowercased Latin/alphanumeric words (>= 2 chars, plus single-digit numbers), without their endings
+ *   (`asWritten`, if given, is told which words each one stands for)
  * - CJK unigrams AND adjacent CJK bigrams so Chinese phrases match accurately
  */
-function tokenizeForSearch(text) {
+function tokenizeForSearch(text, asWritten = new Map()) {
   const s = String(text ?? '').toLowerCase();
   const tokens = [];
   const wordRe = /[a-z0-9]+(?:[-_][a-z0-9]+)*/g;
   let wm;
   while ((wm = wordRe.exec(s)) !== null) {
-    if (wm[0].length >= 2 || /^\d$/.test(wm[0])) tokens.push(wm[0]);
+    if (wm[0].length >= 2 || /^\d$/.test(wm[0])) {
+      const token = stem(wm[0]);
+      tokens.push(token);
+      if (!asWritten.has(token)) asWritten.set(token, new Set());
+      asWritten.get(token).add(wm[0]);
+    }
   }
   const cjkRe = /[\u4e00-\u9fff]+/g;
   let cm;
@@ -534,7 +540,8 @@ export function searchDocumentChunks(markdown, index, {
   maxSnippetChars = 420,
 } = {}) {
   const qRaw = String(query ?? '').trim();
-  const qTerms = Array.from(new Set(tokenizeForSearch(qRaw)));
+  const qWords = new Map();
+  const qTerms = Array.from(new Set(tokenizeForSearch(qRaw, qWords)));
   if (!qRaw || qTerms.length === 0) return [];
 
   const sections = index?.sections || [];
@@ -559,7 +566,8 @@ export function searchDocumentChunks(markdown, index, {
       const foundAt = fullSecText.indexOf(chunkText, searchFrom);
       const cursorPos = foundAt >= 0 ? foundAt : Math.max(0, fullSecText.indexOf(chunkText));
       if (foundAt >= 0) searchFrom = foundAt + chunkText.length;
-      const tokens = tokenizeForSearch(chunkText);
+      const words = new Map();
+      const tokens = tokenizeForSearch(chunkText, words);
       if (tokens.length === 0) return;
       const tf = new Map();
       for (const tok of tokens) tf.set(tok, (tf.get(tok) || 0) + 1);
@@ -572,6 +580,7 @@ export function searchDocumentChunks(markdown, index, {
         text: chunkText,
         len: tokens.length,
         tf,
+        words,
       });
     };
 
@@ -619,12 +628,14 @@ export function searchDocumentChunks(markdown, index, {
     for (const term of qTerms) {
       const freq = blk.tf.get(term) || 0;
       if (freq === 0) continue;
-      matchedTerms.push(term);
+      const asked = qWords.get(term);
+      matchedTerms.push(asked ? [...asked][0] : term);
       const docFreq = df.get(term) || 0;
       const idf = Math.log(1 + (N - docFreq + 0.5) / (docFreq + 0.5));
       const num = freq * (k1 + 1);
       const den = freq + k1 * (1 - bParam + bParam * (blk.len / Math.max(1, avgLen)));
       score += idf * (num / den);
+      if (asked && [...asked].some((word) => blk.words.get(term).has(word))) score += idf * 0.3; // the very word
     }
     if (score <= 0) continue;
     // Exact phrase boost

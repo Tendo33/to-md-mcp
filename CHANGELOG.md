@@ -5,6 +5,8 @@ All notable changes to `to-md-mcp` are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `read_section` without a section reads the whole document, from `cursor` on. `get_equation` can be limited to one section.
+- The server tells clients how its tools go together (`instructions`).
 - `shared/first-asks` (new), `shared/welcome`, `shared/ask-box`, `shared/popup-app`, `shared/page-ask`, `shared/preview-page`: the guide after installing has a step for asking an AI, with the choice of site, ticked off once it is done. The ask box mentions up to five times that one passage can be asked about. Only times are stored, never what was asked.
 - `shared/passage-button` (new), `shared/popup-app`, `shared/preview-page`, `shared/page-ask`: the popup asks about what is selected on the page, and the preview page has a button next to selected text that does the same. `shared/formula-lines` keeps the source of formulas it takes apart, so a passage carries it. Messages in the preview's bar no longer cover the panel below.
 - `shared/formula-lines`, `shared/wide-tables`: far fewer long formulas have to be slid sideways. Rows aligned at “=” that are wider than the page become lines that wrap, a factor or a sentence inside a formula can go on below, and the number beside a formula is no longer covered. Formulas that fit look as before, and exported notes do not change.
@@ -57,6 +59,10 @@ All notable changes to `to-md-mcp` are documented in this file.
 - `shared/note-ask.js` picks the sections of a note that a question needs and writes the text to paste into an AI.
 
 ### Changed
+- Replies fit into what AI clients accept. In ten long arXiv papers the “compact” structure from `inspect_document` was 28,000 tokens on average, because every equation was listed in it; it is 3,000 now. `read_url`, `convert_offline` and `save_active_tab` return the first 18,000 tokens of a longer document and say how to go on, `read_section` 10,000, long tables come in parts (`row_offset`), and `get_equation` lists 25 at a time. Give `max_tokens` for more. Read on to the end, nothing is missing.
+- `inspect_document` no longer returns `equations`, nor `preview` and `index` in the outline, nor `headers` of tables: use `get_equation`, `read_section` and `get_table`. Chapters say what they weigh with their subsections.
+- Replies are written without indentation and without second names for the same ID. The quality report names only what is wrong.
+- Token estimates count formulas: they were two to four times too low for papers with much mathematics.
 - arXiv papers read offline are converted in less than half the time. The output is unchanged.
 - `remedies()` returns `steps` (`why` and an ordered `list`) instead of `hint`; `stepList()` in `ui-dom.js` draws them in the popup and on the page card.
 - Offline conversion keeps the heading and place of “Code availability”; `shared/note-parts.js` and `shared/note-ask.js` know it as back matter.
@@ -71,6 +77,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 - `shared/` now holds the whole interface of the three extensions: stylesheets (`ui.css`, `popup.css`, `settings.css`, `preview.css`, `welcome.css`), the popup, settings and preview shells (`popup-app.js`, `settings-app.js`, `preview-page.js`), the page button and card (`page-ui.js`), the toolbar badge (`toolbar.js`) and small DOM helpers (`ui-dom.js`). `ui-v3.css` and `settings-page.js` are gone. Nothing changes for the gateway itself.
 
 ### Fixed
+- `search_document` finds “experiments” when asked for “experiment”, and the other way round. Before, a paragraph was missed when its words had another ending.
 - Offline conversion: superscripts and subscripts in arXiv papers are kept, editors are no longer listed as journal authors, and MDPI captions keep their panel letters.
 - Preview page: formulas in the outline and the page title can be read, “1/√d_k” instead of “1dk”.
 - Preview page: when a paper has two groups of statements at its end, each row in the outline says what it begins with. They had the same name.

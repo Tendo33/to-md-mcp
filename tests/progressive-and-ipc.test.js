@@ -131,7 +131,7 @@ Learning rate is 3e-4.
     assert.equal(inspected.quality.incomplete, true);
     assert.ok(inspected.quality.warnings.includes('Appendix truncated'));
     assert.equal(inspected.tables.length, 1);
-    assert.equal(inspected.equations.length, 1);
+    assert.equal(inspected.stats.equationCount, 1);
     assert.equal(inspected.stats.referenceCount, 2);
     assert.ok(inspected.snapshotId.startsWith('snap_'));
     assert.equal(inspected.docId, inspected.snapshotId);
