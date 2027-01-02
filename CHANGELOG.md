@@ -5,6 +5,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `shared/pdf-pages` (new), `shared/preview-page`: “(PDF p. 7)” in a note read from a PDF opens the PDF at that page. The note itself is not changed.
 - `shared/cites`, `shared/note-render`: “Smith et al., 2020” can be clicked too. In papers whose references have no numbers, the reference is found by its first author and year and opens right there. Exported notes do not change.
 - `shared/cites`, `shared/note-render`: click “[12]” in the text to read that reference right there; Esc or a click elsewhere closes it. Works for footnotes, [1–3], raised numbers and (1, 2). Footnotes that are only an address or one word no longer vanish from the preview. Exported notes do not change.
 - `shared/note-parts`: knows more statements at the end of a paper (author affiliations and details, correction notices, collaborators).
@@ -64,6 +65,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 - `shared/` now holds the whole interface of the three extensions: stylesheets (`ui.css`, `popup.css`, `settings.css`, `preview.css`, `welcome.css`), the popup, settings and preview shells (`popup-app.js`, `settings-app.js`, `preview-page.js`), the page button and card (`page-ui.js`), the toolbar badge (`toolbar.js`) and small DOM helpers (`ui-dom.js`). `ui-v3.css` and `settings-page.js` are gone. Nothing changes for the gateway itself.
 
 ### Fixed
+- `shared/cites`: numbers in square brackets that are printed inside a figure of a PDF (“KAN [2,10,1]”) are no longer taken for references.
 - `shared/formula-spacing` (new), `shared/note-render`: formulas are set the way the paper sets them. The lines of a derivation stand under each other at their “=”; an arrow is as long as what is written on it, and the writing no longer runs into the next one; “−x” is no longer spaced like a subtraction; “log N” is not “logN”; two fractions side by side have two lines; frames, struck-out terms and the lines of an array are drawn. Exported notes do not change.
 - `shared/picture-grid`, `shared/note-render`: a table of pictures with a description under each is shown as a grid without lines; two columns on a phone, and a click opens the picture. Offline arXiv conversion keeps the panels of a figure side by side, as the extension does.
 - Offline arXiv conversion keeps tables that arXiv builds without real table markup, as the extension does; they became one run-on paragraph.
