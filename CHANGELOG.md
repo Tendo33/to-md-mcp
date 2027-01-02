@@ -64,6 +64,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 - `shared/` now holds the whole interface of the three extensions: stylesheets (`ui.css`, `popup.css`, `settings.css`, `preview.css`, `welcome.css`), the popup, settings and preview shells (`popup-app.js`, `settings-app.js`, `preview-page.js`), the page button and card (`page-ui.js`), the toolbar badge (`toolbar.js`) and small DOM helpers (`ui-dom.js`). `ui-v3.css` and `settings-page.js` are gone. Nothing changes for the gateway itself.
 
 ### Fixed
+- Preview page: the bar draws formulas in the title and no longer shows “[^note-2]” or other source. Offline arXiv conversion writes a formula in the title once, and headings lose a closing full stop or colon (“Abstract.”).
 - Offline arXiv conversion: papers whose template arXiv could not convert read properly. Where a figure is missing from the web version, the note says so and links the PDF, instead of showing “[width=]figures/fig1.pdf”. Author names, affiliations and the footnote are on lines of their own (“Zelin Li (1, \*, †)”), and theorems, proofs, assumptions and keywords have their name back.
 - arXiv conversion: formulas with package or author-defined commands are drawn.
 - `shared/mathml-to-latex`: moved here from journal-md, now also used by arxiv-md (`latexAsShown`).
