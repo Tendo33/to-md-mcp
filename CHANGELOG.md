@@ -5,6 +5,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `shared/front-lines`, `shared/note-addresses`: addresses in the references are quiet now. “https://doi.org/10.1016/…” was underlined in colour in every entry; now it is one small grey line without “https://”, very long ones end in “…”. It still opens with a click, shows in full when you point at it, and is copied whole. Long lists of affiliations or authors at the top are folded behind “Show all 10”, so the abstract is on the first screen. Exported notes do not change.
 - `shared/passage` (new), `shared/page-ask`, `shared/ask-box`: select a passage on the page and ask an AI about it alone. The question goes out with the passage, where it is from, the section it stands in, the abstract and the references it cites.
 - `shared/pdf-pages` (new), `shared/preview-page`: “(PDF p. 7)” in a note read from a PDF opens the PDF at that page. The note itself is not changed.
 - `shared/cites`, `shared/note-render`: “Smith et al., 2020” can be clicked too. In papers whose references have no numbers, the reference is found by its first author and year and opens right there. Exported notes do not change.
