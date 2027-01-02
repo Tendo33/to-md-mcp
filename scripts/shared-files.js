@@ -17,7 +17,7 @@ const SHARED = [
   'diagnostics.js', 'welcome.js',
   'blob-download.js', 'offscreen-download.js', 'clipboard.js', 'sender-guards.js',
   'unzip.js', 'parsed-pdf.js', 'fetch-timeout.js', 'mathml-to-latex.js',
-  'note-parts.js', 'note-ask.js', 'ai-sites.js', 'ask-box.js', 'unasked.js', 'passage.js', 'passage-button.js', 'page-ask.js', 'ask-many.js', 'popup-fit.js', 'note-render.js', 'note-addresses.js', 'wide-tables.js', 'column-widths.js', 'table-notes.js', 'cites.js', 'named-refs.js', 'find-ref.js', 'inline-math.js', 'cell-points.js', 'pdf-formula.js', 'pdf-pages.js', 'front-lines.js', 'math-words.js', 'formula-glyphs.js', 'formula-spacing.js', 'picture-grid.js', 'formula-lines.js', 'preview-page.js',
+  'note-parts.js', 'note-ask.js', 'ai-sites.js', 'ask-box.js', 'unasked.js', 'first-asks.js', 'passage.js', 'passage-button.js', 'page-ask.js', 'ask-many.js', 'popup-fit.js', 'note-render.js', 'note-addresses.js', 'wide-tables.js', 'column-widths.js', 'table-notes.js', 'cites.js', 'named-refs.js', 'find-ref.js', 'inline-math.js', 'cell-points.js', 'pdf-formula.js', 'pdf-pages.js', 'front-lines.js', 'math-words.js', 'formula-glyphs.js', 'formula-spacing.js', 'picture-grid.js', 'formula-lines.js', 'preview-page.js',
   'ui-dom.js', 'time-left.js', 'page-ui.js', 'toolbar.js', 'popup-app.js', 'settings-app.js',
   'ui.css', 'popup.css', 'settings.css', 'preview.css', 'welcome.css',
 ];
