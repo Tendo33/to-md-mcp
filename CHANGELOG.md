@@ -59,6 +59,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 - `shared/note-ask.js` picks the sections of a note that a question needs and writes the text to paste into an AI.
 
 ### Changed
+- Preview page in a narrow window: asking about a passage no longer jumps to the top. The question box comes up from the bottom, next to the passage, and a cross or Esc puts it away where you were. Tables that slide sideways say so and how many columns there are, tables with long web addresses fit more often, and the card with a reference has a close button.
 - Replies fit into what AI clients accept. In ten long arXiv papers the “compact” structure from `inspect_document` was 28,000 tokens on average, because every equation was listed in it; it is 3,000 now. `read_url`, `convert_offline` and `save_active_tab` return the first 18,000 tokens of a longer document and say how to go on, `read_section` 10,000, long tables come in parts (`row_offset`), and `get_equation` lists 25 at a time. Give `max_tokens` for more. Read on to the end, nothing is missing.
 - `inspect_document` no longer returns `equations`, nor `preview` and `index` in the outline, nor `headers` of tables: use `get_equation`, `read_section` and `get_table`. Chapters say what they weigh with their subsections.
 - Replies are written without indentation and without second names for the same ID. The quality report names only what is wrong.
@@ -77,6 +78,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 - `shared/` now holds the whole interface of the three extensions: stylesheets (`ui.css`, `popup.css`, `settings.css`, `preview.css`, `welcome.css`), the popup, settings and preview shells (`popup-app.js`, `settings-app.js`, `preview-page.js`), the page button and card (`page-ui.js`), the toolbar badge (`toolbar.js`) and small DOM helpers (`ui-dom.js`). `ui-v3.css` and `settings-page.js` are gone. Nothing changes for the gateway itself.
 
 ### Fixed
+- Preview page: a long formula broken into lines no longer looks as if its parts were in the wrong order, and its number no longer covers it. The button to ask about a passage is no longer hidden under the bar at the bottom of a narrow window. Saved notes do not change.
 - `search_document` finds “experiments” when asked for “experiment”, and the other way round. Before, a paragraph was missed when its words had another ending.
 - Offline conversion: superscripts and subscripts in arXiv papers are kept, editors are no longer listed as journal authors, and MDPI captions keep their panel letters.
 - Preview page: formulas in the outline and the page title can be read, “1/√d_k” instead of “1dk”.
