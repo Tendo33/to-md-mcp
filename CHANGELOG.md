@@ -5,6 +5,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `shared/passage` (new), `shared/page-ask`, `shared/ask-box`: select a passage on the page and ask an AI about it alone. The question goes out with the passage, where it is from, the section it stands in, the abstract and the references it cites.
 - `shared/pdf-pages` (new), `shared/preview-page`: “(PDF p. 7)” in a note read from a PDF opens the PDF at that page. The note itself is not changed.
 - `shared/cites`, `shared/note-render`: “Smith et al., 2020” can be clicked too. In papers whose references have no numbers, the reference is found by its first author and year and opens right there. Exported notes do not change.
 - `shared/cites`, `shared/note-render`: click “[12]” in the text to read that reference right there; Esc or a click elsewhere closes it. Works for footnotes, [1–3], raised numbers and (1, 2). Footnotes that are only an address or one word no longer vanish from the preview. Exported notes do not change.
