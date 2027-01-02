@@ -110,3 +110,13 @@ test('several papers: results are not pushed out by a long discussion, and each 
   assert.ok(first.includes('1 Introduction') && !first.includes('3.1 Main comparison'));
   assert.ok(size(partsFor(paper, { preset: 'compare', total: 2 }).kept) > size(partsFor(paper, { preset: 'compare', total: 5 }).kept) + 10000, 'two papers bring more of each');
 });
+
+test('a question of one\'s own brings the lines about who wrote the paper, unless they are long', () => {
+  const words = (n) => 'The optimizer moves the weights along the gradient. '.repeat(n);
+  const paper = (lead) => splitNote(['# T', lead, '## Abstract', 'Short.', '## 1 Training', words(900), '## 2 Gallery', 'Pictures of birds and boats. '.repeat(900), '## 3 Conclusion', 'It works.'].join('\n\n'));
+  const kept = (lead) => { const note = paper(lead); const { kept: ids } = partsFor(note, { question: 'How does the optimizer use the gradient?' }); return note.parts.filter((part) => ids.has(part.id)); };
+  const short = kept('**Authors:** Ada<sup>1</sup>\n\nAffiliations: <sup>1</sup> University of Somewhere');
+  assert.ok(short.some((part) => part.text.includes('University of Somewhere')));
+  assert.ok(!short.some((part) => part.title === '2 Gallery'));
+  assert.ok(!kept(`**Authors:** ${'Ada Somebody, '.repeat(400)}`).some((part) => part.text.includes('Ada Somebody')));
+});

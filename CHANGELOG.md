@@ -5,6 +5,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 ## [Unreleased]
 
 ### Added
+- Papers read offline say where the authors work, in a line under the authors (“Affiliations: …”), for arXiv pages and for journal articles.
 - `read_section` without a section reads the whole document, from `cursor` on. `get_equation` can be limited to one section.
 - The server tells clients how its tools go together (`instructions`).
 - `shared/first-asks` (new), `shared/welcome`, `shared/ask-box`, `shared/popup-app`, `shared/page-ask`, `shared/preview-page`: the guide after installing has a step for asking an AI, with the choice of site, ticked off once it is done. The ask box mentions up to five times that one passage can be asked about. Only times are stored, never what was asked.
@@ -59,6 +60,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 - `shared/note-ask.js` picks the sections of a note that a question needs and writes the text to paste into an AI.
 
 ### Changed
+- `shared/note-ask`, `shared/front-lines`: a question of one's own brings the lines about who wrote the paper; a list of four is no longer folded.
 - Preview page in a narrow window: asking about a passage no longer jumps to the top. The question box comes up from the bottom, next to the passage, and a cross or Esc puts it away where you were. Tables that slide sideways say so and how many columns there are, tables with long web addresses fit more often, and the card with a reference has a close button.
 - Replies fit into what AI clients accept. In ten long arXiv papers the “compact” structure from `inspect_document` was 28,000 tokens on average, because every equation was listed in it; it is 3,000 now. `read_url`, `convert_offline` and `save_active_tab` return the first 18,000 tokens of a longer document and say how to go on, `read_section` 10,000, long tables come in parts (`row_offset`), and `get_equation` lists 25 at a time. Give `max_tokens` for more. Read on to the end, nothing is missing.
 - `inspect_document` no longer returns `equations`, nor `preview` and `index` in the outline, nor `headers` of tables: use `get_equation`, `read_section` and `get_table`. Chapters say what they weigh with their subsections.
