@@ -65,6 +65,9 @@ All notable changes to `to-md-mcp` are documented in this file.
 - `shared/` now holds the whole interface of the three extensions: stylesheets (`ui.css`, `popup.css`, `settings.css`, `preview.css`, `welcome.css`), the popup, settings and preview shells (`popup-app.js`, `settings-app.js`, `preview-page.js`), the page button and card (`page-ui.js`), the toolbar badge (`toolbar.js`) and small DOM helpers (`ui-dom.js`). `ui-v3.css` and `settings-page.js` are gone. Nothing changes for the gateway itself.
 
 ### Fixed
+- Preview page: formulas in the outline and the page title can be read, “1/√d_k” instead of “1dk”.
+- Preview page: when a paper has two groups of statements at its end, each row in the outline says what it begins with. They had the same name.
+- `shared/front-lines`, `shared/preview-page`: in Zhihu notes, author, date and source of an answer are one small line, and a single post shows its title and author.
 - Preview page: what stands between the title and the abstract is set to be looked up. Authors, affiliations, dates and remarks are smaller than the text, and conference, DOI and subject classes have a line each. Exported notes do not change.
 - arXiv papers: the two levels of an ACM subject class are told apart (“Information systems → Question answering”); they ran together.
 - arXiv tables: a value that spans several columns is written in each of them, instead of only the first with the rest left blank (“Optimizer: AdamW” for eight datasets). Labels between rows start at the first column, and a header folded over several lines becomes one header row.
