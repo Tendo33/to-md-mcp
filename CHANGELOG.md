@@ -64,6 +64,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 - `shared/` now holds the whole interface of the three extensions: stylesheets (`ui.css`, `popup.css`, `settings.css`, `preview.css`, `welcome.css`), the popup, settings and preview shells (`popup-app.js`, `settings-app.js`, `preview-page.js`), the page button and card (`page-ui.js`), the toolbar badge (`toolbar.js`) and small DOM helpers (`ui-dom.js`). `ui-v3.css` and `settings-page.js` are gone. Nothing changes for the gateway itself.
 
 ### Fixed
+- Words no longer run together in notes from PubMed Central, Europe PMC and Springer: a funder links to its id, with grant numbers and recipients set apart; each statement under “Declarations” keeps its own heading; abbreviation tables become a list; list items inside a table cell get a line each.
 - `shared/table-notes`: notes below a table are set smaller, one lettered note to a line; so is the line with the words of a figure. The exported note is not changed.
 - `shared/column-widths`: a table gives long sentences more room and short words less, so rows are lower; tall rows start at the top, and a table with very long cells may use the empty margin or slide. The exported note is not changed.
 - `shared/note-addresses`: DOIs, arXiv numbers, PubMed and PMC numbers and addresses without https can be opened, in the references, in the text and in the card a citation opens. The exported note is not changed.
