@@ -48,6 +48,8 @@ export async function bundleCores() {
         // The extensions' loggers write to the console; on stdio that would corrupt the MCP stream
         b.onResolve({ filter: /(^|\/)logger(\.js)?$/ }, () => ({ path: 'logger', namespace: 'silent' }));
         b.onLoad({ filter: /.*/, namespace: 'silent' }, () => ({ contents: 'const quiet = () => {}; export default { debug: quiet, info: quiet, warn: quiet, error: quiet };' }));
+        // linkedom keeps a table of listeners for every node and attribute; conversion never uses events, and the tables take a third of the time
+        b.onResolve({ filter: /\/event-target\.js$/ }, (args) => (/[\\/]linkedom[\\/]/.test(args.importer) ? { path: path.join(ARXIV, 'scripts/linkedom-no-events.mjs') } : undefined));
         // turndown only wants a DOM when given a string, and it always gets a node; linkedom has its own stand-in for canvas, used when loading the real one fails
         b.onResolve({ filter: /^(canvas|@mixmark-io\/domino)$/ }, (args) => ({ path: args.path, namespace: 'absent' }));
         b.onLoad({ filter: /.*/, namespace: 'absent' }, (args) => ({ contents: args.path === 'canvas' ? "throw new Error('canvas is not bundled');" : 'export default {};' }));

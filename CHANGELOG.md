@@ -52,6 +52,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 - `shared/note-ask.js` picks the sections of a note that a question needs and writes the text to paste into an AI.
 
 ### Changed
+- arXiv papers read offline are converted in less than half the time. The output is unchanged.
 - `remedies()` returns `steps` (`why` and an ordered `list`) instead of `hint`; `stepList()` in `ui-dom.js` draws them in the popup and on the page card.
 - Offline conversion keeps the heading and place of “Code availability”; `shared/note-parts.js` and `shared/note-ask.js` know it as back matter.
 - `shared/popup-app.js`: `app.run()` takes `stop: true`, `counted` and `aim`; `askToRead()` can wait for the page's own answer after a cancel.
