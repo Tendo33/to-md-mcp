@@ -7,6 +7,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { estimateTokens } from '../budget.js';
 
 export const DEFAULT_IMAGE_DIR = 'images';
 const IMAGE_WRITE_CONCURRENCY = 8;
@@ -67,7 +68,7 @@ export function estimateMarkdownStats(text) {
   const nonCjk = str.replace(/[\u3400-\u9FFF\uF900-\uFAFF\u3040-\u30FF\uAC00-\uD7AF]/g, ' ');
   const latinWords = nonCjk.trim() ? nonCjk.trim().split(/\s+/).length : 0;
   const words = cjkCount + latinWords;
-  const estimatedTokens = Math.max(1, Math.round(cjkCount * 0.7 + latinWords * 1.3));
+  const estimatedTokens = estimateTokens(str);
   const readingMinutes = Math.max(1, Math.round((cjkCount / 400) + (latinWords / 220)));
   return { chars, words, estimatedTokens, readingMinutes };
 }

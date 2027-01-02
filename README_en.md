@@ -120,7 +120,7 @@ There are 12.
 | Tool | What it does |
 | :--- | :--- |
 | `save_url` | Auto-route any Zhihu URL, arXiv ID/URL, DOI, PMCID, PMID, or journal URL and save clean Markdown + images to disk / Obsidian Vault. |
-| `read_url` | Fetch and return clean Markdown + token stats directly to the agent. |
+| `read_url` | Fetch and return clean Markdown + token stats directly to the agent. A long document starts with its first 18,000 tokens and says how to read on. |
 | `save_active_tab` | Probe connected extensions to export the user's currently active browser tab. |
 | `batch_save` | Batch export mixed URLs / academic IDs in one call. |
 | `convert_offline` | Convert raw HTML / arXiv HTML / JATS XML to Markdown offline. |
@@ -130,11 +130,11 @@ There are 12.
 
 | Tool | What it does |
 | :--- | :--- |
-| `inspect_document` | Structure only — `docId`, quality report (full text / abstract-only / truncation / warnings), section outline with token estimates, table summary, equation and reference counts. |
-| `read_section` | Read one section by `section_id` (e.g. `sec-2`) or heading text, with an optional token cap and a resumable `cursor`. |
-| `get_table` | Extract tables (caption, headers, rows, Markdown); omit the index to list all. |
-| `search_document` | BM25 full-text search inside a document (English and Chinese), returning ranked snippets with `sectionId` for a follow-up `read_section`. |
-| `get_equation` | Extract display LaTeX equations with their section; omit the index to list or filter. |
+| `inspect_document` | Structure only — `docId`, quality report (full text / abstract-only / truncation / warnings), section outline with token estimates, table summary, equation and reference counts. Usually 1,000–4,000 tokens for a long paper. |
+| `read_section` | Read one section by `section_id` (e.g. `sec-2`) or heading text, 10,000 tokens at most (`max_tokens` changes that) with a resumable `cursor`. Without a section it reads the whole text from the start. |
+| `get_table` | Extract tables (caption, headers, rows, Markdown); omit the index to list all. Very long tables come in parts: `row_offset`. |
+| `search_document` | BM25 full-text search inside a document (English and Chinese; other word endings match too), returning ranked snippets with `sectionId` for a follow-up `read_section`. |
+| `get_equation` | Extract display LaTeX equations with their section; omit the index to list 25 at a time, by keyword or section if you like. |
 | `list_references` | List parsed references (DOI, arXiv ID, URL) with paging and keyword filtering. |
 
 Cached documents are also exposed as MCP Resources: `tomd://doc/<snapshotId>` and `tomd://doc/<snapshotId>/section/<sectionId>`.

@@ -9,6 +9,7 @@ import readline from 'node:readline';
 import { SOURCES, expandHome } from './config.js';
 import { classifyTarget } from './router.js';
 import { buildQualityReport, scoreQualityReport } from './quality.js';
+import { DOCUMENT_TOKENS, PART_TOKENS, estimateTokens, readBudget, replyText } from './budget.js';
 import { extractSectionMarkdown, searchDocumentChunks } from './document-index.js';
 import { createSnapshotCache } from './storage/snapshot-cache.js';
 import {
@@ -30,6 +31,12 @@ export const SERVER_INFO = Object.freeze({
   name: 'to-md-mcp',
   version: PKG_VERSION,
 });
+
+/** For the AI, before it has called anything */
+const INSTRUCTIONS = `Reads arXiv papers, journal articles and Zhihu posts as clean Markdown with formulas and tables, through the user's own browser where it is connected.
+To answer a question about one document: inspect_document (outline), then search_document or read_section for the parts that matter. read_url is for short documents, or when all of it is needed.
+Pass doc_id instead of url after the first call. Replies are cut at a size clients accept; nextCursor, nextOffset or nextRow in a reply means there is more.
+If quality.complete is false, tell the user what is missing.`;
 
 export const MCP_TOOLS = [
   {
@@ -141,6 +148,7 @@ export const MCP_TOOLS = [
         max_comments: { type: 'integer' },
         max_answers: { type: 'integer' },
         min_vote_count: { type: 'integer' },
+        max_tokens: { type: 'integer', description: 'About how many tokens to return at most (default: 18000). What is left is reached with read_section, doc_id and nextCursor.' },
         cache_policy: {
           type: 'string',
           enum: ['bypass', 'prefer_cache', 'refresh', 'cache_only'],
@@ -153,7 +161,7 @@ export const MCP_TOOLS = [
   {
     name: 'inspect_document',
     description:
-      'Fetch (or load from local snapshot cache) a document and return ONLY its compact structure: docId, resourceUri, QualityReport (completeness/abstract-only/truncation/warnings), section outline with token estimates, tables summary, equation count, and reference count. Use this before read_section/get_table/list_references to avoid filling the context window with a 50k-token paper.',
+      'Fetch (or load from local snapshot cache) a document and return ONLY its structure, usually 1,000 to 4,000 tokens: docId, what is missing if anything, the section outline with token estimates, the tables, and how many equations and references there are. Start here with a long document, then use search_document or read_section.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -181,7 +189,7 @@ export const MCP_TOOLS = [
   {
     name: 'read_section',
     description:
-      'Read a single section (and optionally its subsections) from a cached or fetched document by section_id (e.g. "sec-2") or heading substring, with optional token budget capping.',
+      'Read a single section (and optionally its subsections) from a cached or fetched document by section_id (e.g. "sec-2") or heading substring, 10,000 tokens at most unless max_tokens says otherwise. Without section_id and heading it reads the document from its beginning, or from cursor: that is how to go on after a reply that ended with nextCursor.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -191,8 +199,8 @@ export const MCP_TOOLS = [
         section_id: { type: 'string', description: 'Section ID from outline (e.g. "sec-2") or section slug' },
         heading: { type: 'string', description: 'Case-insensitive section heading substring (e.g. "Methods", "Experiments")' },
         include_subsections: { type: 'boolean', description: 'Include nested child subsections (default: true)' },
-        max_tokens: { type: 'integer', description: 'Optional soft token budget to cap returned section text' },
-        cursor: { type: 'integer', description: 'Optional character offset returned as nextCursor from a previous truncated read_section call to continue reading without missing content' },
+        max_tokens: { type: 'integer', description: 'About how many tokens to return at most (default: 10000). What is left is reached with nextCursor.' },
+        cursor: { type: 'integer', description: 'nextCursor of the reply before, with the same section_id or heading as there (none after read_url)' },
         allow_abstract: { type: 'boolean' },
         cache_policy: { type: 'string', enum: ['prefer_cache', 'refresh', 'cache_only'] },
       },
@@ -201,7 +209,7 @@ export const MCP_TOOLS = [
   {
     name: 'get_table',
     description:
-      'Extract structured GFM table(s) (caption, headers, rows, and Markdown) from a cached or fetched document. Omit table_id/table_index to list all tables.',
+      'Extract structured GFM table(s) (caption, headers, rows, and Markdown) from a cached or fetched document. Omit table_id/table_index to list all tables. A table that is too long comes in parts: go on with row_offset.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -210,6 +218,7 @@ export const MCP_TOOLS = [
         source: { type: 'string', enum: ['zhihu', 'arxiv', 'journal'] },
         table_id: { type: 'string', description: 'Table ID such as "tbl-1"' },
         table_index: { type: 'integer', description: '1-based table index' },
+        row_offset: { type: 'integer', description: 'First row to return, from nextRow of the reply before (default: 0)' },
         allow_abstract: { type: 'boolean' },
         cache_policy: { type: 'string', enum: ['prefer_cache', 'refresh', 'cache_only'] },
       },
@@ -236,7 +245,7 @@ export const MCP_TOOLS = [
   {
     name: 'get_equation',
     description:
-      'Extract display LaTeX equation(s) (with section ID and line range) from a cached or fetched document. Omit equation_id/equation_index to list or filter all equations.',
+      'Extract display LaTeX equation(s) (with section ID and line range) from a cached or fetched document. Omit equation_id/equation_index to list them 25 at a time, or only those that match query.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -246,6 +255,9 @@ export const MCP_TOOLS = [
         equation_id: { type: 'string', description: 'Equation ID such as "eq-1"' },
         equation_index: { type: 'integer', minimum: 1, description: '1-based equation index' },
         query: { type: 'string', description: 'Optional substring filter inside LaTeX formula' },
+        section_id: { type: 'string', description: 'Only the equations of this section' },
+        offset: { type: 'integer', description: 'First equation to list, from nextOffset of the reply before (default: 0)' },
+        limit: { type: 'integer', description: 'Most equations to list (default: 25, max: 100)' },
         allow_abstract: { type: 'boolean' },
         cache_policy: { type: 'string', enum: ['prefer_cache', 'refresh', 'cache_only'] },
       },
@@ -300,6 +312,7 @@ export const MCP_TOOLS = [
         include_comments: { type: 'boolean' },
         max_comments: { type: 'integer' },
         image_dir: { type: 'string' },
+        max_tokens: { type: 'integer', description: 'About how many tokens to return at most (default: 18000). When Markdown is returned: what is left is reached with read_section, doc_id and nextCursor.' },
         overwrite: { type: 'boolean' },
       },
     },
@@ -375,6 +388,7 @@ export const MCP_TOOLS = [
         custom_tags: { type: 'string' },
         include_metadata: { type: 'boolean' },
         append_bibtex: { type: 'boolean' },
+        max_tokens: { type: 'integer', description: 'About how many tokens to return at most (default: 18000). When Markdown is returned: what is left is reached with read_section, doc_id and nextCursor.' },
         overwrite: { type: 'boolean' },
       },
       required: ['content'],
@@ -390,6 +404,49 @@ export const MCP_TOOLS = [
     },
   },
 ];
+
+const wholeNumber = (value, fallback, least, most) => {
+  const n = Number.parseInt(String(value ?? fallback), 10);
+  return Math.max(least, Math.min(most, Number.isFinite(n) ? n : fallback));
+};
+
+/** What reading a section brings along with it, when it has subsections */
+function withSubsections(sections, i) {
+  let sum = sections[i].estimatedTokens;
+  let next = i + 1;
+  for (; sections[i].level > 0 && sections[next]?.level > sections[i].level; next += 1) sum += sections[next].estimatedTokens;
+  return next > i + 1 ? { withSubsections: sum } : {};
+}
+
+const CAPTION_CHARS = 160;
+const tableLine = ({ id, index, sectionId, caption, rowCount }) => ({ id, index, sectionId, caption: caption.length > CAPTION_CHARS ? `${caption.slice(0, CAPTION_CHARS)}…` : caption, rowCount });
+
+/** A table from `offset` on, as many rows as fit in a reply */
+function tablePart(table, offset) {
+  const lines = table.markdown.split('\n');
+  const head = lines.slice(0, 2);
+  const from = wholeNumber(offset, 0, 0, Math.max(0, table.rowCount - 1));
+  let used = estimateTokens(head.join('\n'));
+  let to = from;
+  while (to < table.rowCount) {
+    used += estimateTokens(lines[2 + to]) + 1;
+    if (used > PART_TOKENS && to > from) break;
+    to += 1;
+  }
+  const part = from > 0 || to < table.rowCount;
+  return {
+    ...(part ? { rowOffset: from } : {}),
+    ...(to < table.rowCount ? { nextRow: to } : {}),
+    table: part ? { ...table, rows: table.rows.slice(from, to), markdown: [...head, ...lines.slice(2 + from, 2 + to)].join('\n') } : table,
+  };
+}
+
+/** A document from its beginning; where it has to stop, how to go on is said there as well */
+function beginning(entry, maxTokens) {
+  const { markdown, nextCursor } = extractSectionMarkdown(entry.markdown, entry.index, { maxTokens: readBudget(maxTokens, DOCUMENT_TOKENS) });
+  if (nextCursor == null) return { markdown: entry.markdown };
+  return { nextCursor, markdown: `${markdown}\n\n[Not the end. Go on with read_section {"doc_id": "${entry.snapshotId}", "cursor": ${nextCursor}}, or choose sections with inspect_document.]` };
+}
 
 function extractBridgeOptions(source, args = {}) {
   const options = {};
@@ -810,28 +867,14 @@ export function createMcpServer({
         filename: entry.filename,
         quality: entry.quality,
         stats: entry.index.stats,
-        outline: entry.index.sections.map((s) => ({
+        outline: entry.index.sections.map((s, i) => ({
           id: s.id,
-          index: s.index,
           level: s.level,
           title: s.title,
           estimatedTokens: s.estimatedTokens,
-          preview: s.preview,
+          ...withSubsections(entry.index.sections, i),
         })),
-        tables: entry.index.tables.map((t) => ({
-          id: t.id,
-          index: t.index,
-          sectionId: t.sectionId,
-          caption: t.caption,
-          headers: t.headers,
-          rowCount: t.rowCount,
-        })),
-        equations: entry.index.equations.map((e) => ({
-          id: e.id,
-          index: e.index,
-          sectionId: e.sectionId,
-          preview: e.tex.slice(0, 120),
-        })),
+        tables: entry.index.tables.map(tableLine),
       };
     }
 
@@ -841,7 +884,7 @@ export function createMcpServer({
         sectionId: args.section_id || null,
         heading: args.heading || null,
         includeSubsections: args.include_subsections !== false,
-        maxTokens: args.max_tokens ?? null,
+        maxTokens: readBudget(args.max_tokens, PART_TOKENS),
         cursor: args.cursor ?? 0,
       });
       if (!extracted) {
@@ -893,7 +936,7 @@ export function createMcpServer({
           title: entry.title,
           cached,
           quality: entry.quality,
-          table: match,
+          ...tablePart(match, args.row_offset),
         };
       }
       return {
@@ -901,14 +944,7 @@ export function createMcpServer({
         title: entry.title,
         cached,
         tableCount: tables.length,
-        tables: tables.map((t) => ({
-          id: t.id,
-          index: t.index,
-          sectionId: t.sectionId,
-          caption: t.caption,
-          headers: t.headers,
-          rowCount: t.rowCount,
-        })),
+        tables: tables.map(tableLine),
       };
     }
 
@@ -959,7 +995,15 @@ export function createMcpServer({
         };
       }
       const q = args.query ? String(args.query).trim().toLowerCase() : '';
-      const filtered = q ? equations.filter((e) => e.tex.toLowerCase().includes(q)) : equations;
+      const filtered = equations.filter((e) => (!q || e.tex.toLowerCase().includes(q)) && (!args.section_id || e.sectionId === String(args.section_id).trim().toLowerCase()));
+      const offset = wholeNumber(args.offset, 0, 0, Infinity);
+      const shown = [];
+      let used = 0;
+      for (const { id, index, sectionId, tex } of filtered.slice(offset, offset + wholeNumber(args.limit, 25, 1, 100))) {
+        used += estimateTokens(tex) + 20;
+        if (shown.length && used > PART_TOKENS) break;
+        shown.push({ id, index, sectionId, tex });
+      }
       return {
         docId: entry.snapshotId,
         snapshotId: entry.snapshotId,
@@ -967,7 +1011,8 @@ export function createMcpServer({
         cached,
         equationCount: equations.length,
         matchedCount: filtered.length,
-        equations: filtered,
+        ...(offset + shown.length < filtered.length ? { nextOffset: offset + shown.length } : {}),
+        equations: shown,
       };
     }
 
@@ -1055,7 +1100,7 @@ export function createMcpServer({
         readingMinutes: stats.readingMinutes,
         partial: quality.partial,
         quality,
-        markdown: converted.content,
+        ...beginning(cachedEntry, args.max_tokens),
       };
     }
 
@@ -1093,7 +1138,7 @@ export function createMcpServer({
             readingMinutes: stats.readingMinutes,
             partial: Boolean(hit.quality?.partial),
             quality: hit.quality,
-            markdown: hit.markdown,
+            ...beginning(hit, args.max_tokens),
           };
         }
         if (policy === 'cache_only') {
@@ -1155,7 +1200,7 @@ export function createMcpServer({
         readingMinutes: stats.readingMinutes,
         partial: quality.partial,
         quality,
-        markdown,
+        ...(cachedEntry ? beginning(cachedEntry, args.max_tokens) : { markdown }),
       };
     }
 
@@ -1234,7 +1279,7 @@ export function createMcpServer({
         readingMinutes: stats.readingMinutes,
         partial: quality.partial,
         quality,
-        markdown,
+        ...(cachedEntry ? beginning(cachedEntry, args.max_tokens) : { markdown }),
       };
     }
 
@@ -1329,6 +1374,7 @@ export function createMcpServer({
             protocolVersion: MCP_SPEC_VERSION,
             capabilities: { tools: {}, resources: {} },
             serverInfo: SERVER_INFO,
+            instructions: INSTRUCTIONS,
           },
         };
       }
@@ -1418,11 +1464,7 @@ export function createMcpServer({
         const toolArgs = params?.arguments || {};
         try {
           const output = await executeTool(toolName, toolArgs);
-          const text = typeof output === 'string'
-            ? output
-            : output && typeof output.markdown === 'string'
-              ? `${JSON.stringify({ ...output, markdown: undefined }, null, 2)}\n\n${output.markdown}`
-              : JSON.stringify(output, null, 2);
+          const text = replyText(output);
           return {
             jsonrpc: '2.0',
             id,

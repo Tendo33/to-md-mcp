@@ -120,7 +120,7 @@ flowchart LR
 | 工具 | 说明 |
 | :--- | :--- |
 | `save_url` | 按 URL 或学术 ID（知乎链接、`1706.03762`、`PMC...`、`PMID:...`、`10.1038/...`、期刊链接）自动路由抓取并落盘（默认写入 Vault 对应子目录） |
-| `read_url` | 同上，不写盘，直接返回干净 Markdown 与预估 Token 数 |
+| `read_url` | 同上，不写盘，直接返回干净 Markdown 与预估 Token 数；长文先给开头约 1.8 万 token，并写明怎么接着读 |
 | `save_active_tab` | 自动探测已连扩展的**当前浏览器激活标签页**并导出或直存 Vault |
 | `batch_save` | 接收混合 URL / ID 列表，按源自动路由批量落盘并汇总结果 |
 | `convert_offline` | 无浏览器、无网络，将原始 HTML / arXiv HTML / JATS XML 直接转为 Markdown |
@@ -130,11 +130,11 @@ flowchart LR
 
 | 工具 | 说明 |
 | :--- | :--- |
-| `inspect_document` | 只返回文档结构：`docId`、质量报告（是否全文、仅摘要、截断与警告）、带 Token 估算的章节大纲、表格摘要、公式与参考文献数量 |
-| `read_section` | 按 `section_id`（如 `sec-2`）或标题片段读取单个章节，可设 Token 上限，用 `cursor` 续读 |
-| `get_table` | 提取表格（标题、表头、行与 Markdown）；不指定编号时列出全部表格 |
-| `search_document` | 文档内 BM25 全文检索，支持英文与中文，返回带 `sectionId` 和位置的排序片段，可接着用 `read_section` 精读 |
-| `get_equation` | 提取行间 LaTeX 公式及所在章节；不指定编号时列出或按关键词筛选 |
+| `inspect_document` | 只返回文档结构：`docId`、质量报告（是否全文、仅摘要、截断与警告）、带 Token 估算的章节大纲、表格摘要、公式与参考文献数量；长论文通常 1000–4000 token |
+| `read_section` | 按 `section_id`（如 `sec-2`）或标题片段读取单个章节，默认最多约 1 万 token（`max_tokens` 可改），用 `cursor` 续读；不写章节就从头读全文 |
+| `get_table` | 提取表格（标题、表头、行与 Markdown）；不指定编号时列出全部表格；特别长的表格分段给，用 `row_offset` 续读 |
+| `search_document` | 文档内 BM25 全文检索，支持英文与中文，单复数、时态不同也能找到，返回带 `sectionId` 和位置的排序片段，可接着用 `read_section` 精读 |
+| `get_equation` | 提取行间 LaTeX 公式及所在章节；不指定编号时每次列 25 条，可按关键词或章节筛选 |
 | `list_references` | 列出解析后的参考文献（含 DOI、arXiv ID 与链接），支持分页与关键词筛选 |
 
 此外以 MCP Resources 暴露已缓存文档：`tomd://doc/<snapshotId>`（全文）与 `tomd://doc/<snapshotId>/section/<sectionId>`（单章节）。
