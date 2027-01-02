@@ -64,6 +64,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 - `shared/` now holds the whole interface of the three extensions: stylesheets (`ui.css`, `popup.css`, `settings.css`, `preview.css`, `welcome.css`), the popup, settings and preview shells (`popup-app.js`, `settings-app.js`, `preview-page.js`), the page button and card (`page-ui.js`), the toolbar badge (`toolbar.js`) and small DOM helpers (`ui-dom.js`). `ui-v3.css` and `settings-page.js` are gone. Nothing changes for the gateway itself.
 
 ### Fixed
+- References of arXiv’s web pages keep the year when the page prints it only in the label (“Deser (1970)”); arXiv numbers and DOIs are shown and can be clicked instead of “External Links: 2409.17866, Document”, each paper once; the page’s own “Cited by: §1” is left out.
 - `shared/find-ref`: a reference without a link of its own (books, old papers) can be looked up on Google Scholar with one click, in the list and in the card that opens from the text. The exported note is not changed.
 - Words no longer run together in notes from PubMed Central, Europe PMC and Springer: a funder links to its id, with grant numbers and recipients set apart; each statement under “Declarations” keeps its own heading; abbreviation tables become a list; list items inside a table cell get a line each.
 - `shared/table-notes`: notes below a table are set smaller, one lettered note to a line; so is the line with the words of a figure. The exported note is not changed.
