@@ -64,6 +64,7 @@ All notable changes to `to-md-mcp` are documented in this file.
 - `shared/` now holds the whole interface of the three extensions: stylesheets (`ui.css`, `popup.css`, `settings.css`, `preview.css`, `welcome.css`), the popup, settings and preview shells (`popup-app.js`, `settings-app.js`, `preview-page.js`), the page button and card (`page-ui.js`), the toolbar badge (`toolbar.js`) and small DOM helpers (`ui-dom.js`). `ui-v3.css` and `settings-page.js` are gone. Nothing changes for the gateway itself.
 
 ### Fixed
+- `shared/picture-grid`, `shared/note-render`: a table of pictures with a description under each is shown as a grid without lines; two columns on a phone, and a click opens the picture. Offline arXiv conversion keeps the panels of a figure side by side, as the extension does.
 - Offline arXiv conversion keeps tables that arXiv builds without real table markup, as the extension does; they became one run-on paragraph.
 - Offline arXiv conversion says which figure every picture belongs to (“Figure 3 (a)”), as the extension does.
 - `shared/formula-glyphs`, preview page: formulas look as they do in the paper. Script, bold and blackboard letters (𝒞, 𝐏, ℝ) used to come out as plain italics, an arrow or equals sign with a label was missing, and the arrow of a vector stood left of its letter. Hats and bars no longer touch what they stand on. Exported notes do not change.
